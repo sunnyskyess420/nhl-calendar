@@ -130,24 +130,28 @@ function refreshNavAfterBoundsChange() {
 // Load season bounds: 1) localStorage cache (<24h old), else 2) live fetch
 // from /api/schedule?bounds=1 (NHL-published season dates, server-cached 6h).
 // On failure the built-in fallback dates stay active - never fatal.
-async function initSeasonBounds() {
-  // 1. Fresh cache?
-  try {
-    const raw = localStorage.getItem(SEASON_BOUNDS_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && parsed.bounds && (Date.now() - parsed.at) < SEASON_BOUNDS_TTL) {
-        if (applySeasonBounds(parsed.bounds)) {
-          refreshNavAfterBoundsChange();
-          return;
+// `force` (the header's refresh button) skips both the localStorage cache and
+// the server's 6h cache, so the dates are re-read from the NHL.
+async function initSeasonBounds(force) {
+  // 1. Fresh cache? (skipped on a manual refresh)
+  if (!force) {
+    try {
+      const raw = localStorage.getItem(SEASON_BOUNDS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.bounds && (Date.now() - parsed.at) < SEASON_BOUNDS_TTL) {
+          if (applySeasonBounds(parsed.bounds)) {
+            refreshNavAfterBoundsChange();
+            return;
+          }
         }
       }
-    }
-  } catch (_) { /* corrupted cache - fall through to fetch */ }
+    } catch (_) { /* corrupted cache - fall through to fetch */ }
+  }
 
   // 2. Fetch from our API (which reads the NHL's own published dates).
   try {
-    const r = await fetch('/api/schedule?bounds=1');
+    const r = await fetch('/api/schedule?bounds=1' + (force ? '&fresh=1' : ''));
     if (!r.ok) return;
     const data = await r.json();
     if (data && data.bounds && applySeasonBounds(data.bounds)) {
@@ -215,6 +219,10 @@ function setupEventListeners() {
     document.getElementById('nextMonth').addEventListener('click', () => {
         navigateMonth(1);
     });
+
+    // Manual refresh: re-reads whatever the current view shows from the NHL
+    // API, bypassing the page caches and the serverless TTL caches.
+    document.getElementById('refreshBtn').addEventListener('click', refreshAppData);
 
     document.getElementById('closeDetails').addEventListener('click', () => {
         closeGameDetails();
@@ -375,6 +383,106 @@ function setView(view) {
     }
 }
 
+// ============================================================================
+// Manual refresh (header button)
+//
+// Every layer of this app caches on purpose, which is right for the automatic
+// polling loops but wrong for a user who presses refresh after a goal. This
+// flow clears each layer that would otherwise hand back the same bytes:
+//   1. in-page standings cache       -> loadStandings(true)
+//   2. serverless standings TTL (30m) -> /api/standings?fresh=1
+//   3. 24h localStorage bounds cache -> initSeasonBounds(true)
+//      plus the 6h bounds cache in api/schedule.js -> ?fresh=1
+//   4. today-strip "month already loaded" guard -> reset before refetching
+// sw.js never caches /api/* and the functions send Cache-Control: no-store,
+// so nothing else stands between this button and the NHL API.
+//
+// The active view decides what is refetched; the today strip and the favorite
+// countdown are always updated because they are visible in every calendar view.
+// ============================================================================
+
+let _refreshInFlight = false;
+
+function setRefreshBusy(busy) {
+    const btn = document.getElementById('refreshBtn');
+    if (!btn) return;
+    btn.classList.toggle('is-busy', busy);
+    btn.disabled = busy;
+    btn.setAttribute('aria-busy', busy ? 'true' : 'false');
+    btn.title = busy ? 'Refreshing…' : 'Refresh scores and standings';
+}
+
+// Green check on success / red rim on failure, cleared after a moment.
+function flashRefreshResult(ok) {
+    const btn = document.getElementById('refreshBtn');
+    if (!btn) return;
+    btn.classList.add(ok ? 'is-done' : 'is-failed');
+    setTimeout(() => btn.classList.remove('is-done', 'is-failed'), 1400);
+}
+
+async function refreshAppData() {
+    if (_refreshInFlight) return;
+    _refreshInFlight = true;
+    setRefreshBusy(true);
+    hideError();
+
+    try {
+        // 1. Season bounds, so navigation limits match what the NHL publishes.
+        await initSeasonBounds(true);
+
+        // 2. The data behind the view the user is actually looking at.
+        if (currentView === 'standings') {
+            await loadStandings(true, { quiet: true });
+        } else if (currentView === 'week') {
+            await loadWeekSchedule(currentWeekStart || getTodayWeekStart(), { quiet: true });
+            syncTodayStripAfterRefresh();
+            await refreshTodayStrip();
+        } else {
+            // Month and My Teams both render from the displayed month.
+            await loadSchedule(currentDate, { quiet: true });
+            syncTodayStripAfterRefresh();
+            await refreshTodayStrip();
+        }
+
+        updateFavCountdown();
+        updateTodayJumpVisibility();
+
+        // The schedule loaders report failures through the error banner rather
+        // than by throwing, so read it back instead of assuming success.
+        const errorEl = document.getElementById('error');
+        const failed = !!(errorEl && !errorEl.classList.contains('hidden'));
+        flashRefreshResult(!failed);
+        announceRefresh(!failed);
+    } catch (error) {
+        // Only the standings path throws (it rethrows in quiet mode); the
+        // schedule paths have already shown the banner and kept the old view.
+        console.error('Manual refresh failed:', error);
+        showError('Could not refresh — the NHL API may be busy. Showing the data already loaded. (' +
+            (error.message || error) + ')');
+        flashRefreshResult(false);
+        announceRefresh(false);
+    } finally {
+        _refreshInFlight = false;
+        setRefreshBusy(false);
+    }
+}
+
+// Screen-reader feedback (the button's icon change is visual only).
+function announceRefresh(ok) {
+    const announcer = document.getElementById('liveAnnouncer');
+    if (announcer) announcer.textContent = ok ? 'Data updated' : 'Refresh failed';
+}
+
+// The today strip keeps its own "which month did I load" guard. If the view we
+// just refetched covers today, gamesData now holds fresh games for today, so
+// the guard can stay and refreshTodayStrip only re-reads live game detail -
+// otherwise it would fetch the very same month a second time. If the view is a
+// different month (or week) than today, drop the guard so the strip refetches.
+function syncTodayStripAfterRefresh() {
+    const todayKey = localDateKey(new Date());
+    if (!gamesData || !gamesData[todayKey]) _todayStripLoadedMonth = null;
+}
+
 // True when we already have schedule data for the given month (so My Teams
 // can render instantly without a refetch).
 function monthDataLoaded(date) {
@@ -403,7 +511,13 @@ let standingsSort = null;                // null = natural ranked order; else {k
 // Fetch the standings (whenever NULL or the caller forces a refresh) and
 // (re)render the tab. Shows an inline error instead of touching the
 // calendar's global showError box.
-async function loadStandings(force) {
+// force = true drops the in-page cache AND asks the serverless function to
+// skip its 30-minute cache (?fresh=1) - without that a manual refresh would
+// return the exact payload the user is already looking at.
+// opts.quiet = true (refresh button) keeps the table on screen while the new
+// data is in flight, and rethrows failures instead of replacing it.
+async function loadStandings(force, opts) {
+    const quiet = !!(opts && opts.quiet);
     const container = document.getElementById('standingsView');
 
     if (standingsData && !force) {
@@ -411,10 +525,12 @@ async function loadStandings(force) {
         return;
     }
 
-    container.innerHTML = '<div class="standings-loading">Loading standings…</div>';
+    if (!quiet) {
+        container.innerHTML = '<div class="standings-loading">Loading standings…</div>';
+    }
 
     try {
-        const response = await fetch('/api/standings');
+        const response = await fetch(force ? '/api/standings?fresh=1' : '/api/standings');
         if (!response.ok) {
             let msg = `Server returned ${response.status}`;
             try {
@@ -427,6 +543,8 @@ async function loadStandings(force) {
         renderStandings();
     } catch (error) {
         console.error('Error loading standings:', error);
+        // Quiet callers decide what to do; the last good table stays put.
+        if (quiet) throw error;
         container.innerHTML =
             '<div class="standings-error">Could not load NHL standings. ' +
             'The site may be updating — try again in a minute.<br>Details: ' +
@@ -797,8 +915,12 @@ function setupSwipeNavigation() {
     }
 }
 
-// Load NHL schedule for a specific month via our Vercel API
-async function loadSchedule(date) {
+// Load NHL schedule for a specific month via our Vercel API.
+// opts.quiet = true (refresh button) skips the big "Loading NHL schedule..."
+// banner and leaves the current grid on screen, so a refresh never flashes the
+// calendar empty.
+async function loadSchedule(date, opts) {
+    const quiet = !!(opts && opts.quiet);
     // Season guard – navigation is limited to the data-derived season bounds.
     if (!isInSeason(date)) {
         showError('No schedule available – the calendar only covers the ' + seasonLabel + ' NHL season.');
@@ -807,7 +929,7 @@ async function loadSchedule(date) {
         updateNavButtons();
         return;
     }
-    showLoading(true);
+    if (!quiet) showLoading(true);
     hideError();
 
     const year = date.getFullYear();
@@ -893,7 +1015,7 @@ async function loadSchedule(date) {
             'Details: ' + error.message
         );
     } finally {
-        showLoading(false);
+        if (!quiet) showLoading(false);
         // Keep navigation arrows in sync
         updateNavButtons();
     }
@@ -1485,8 +1607,9 @@ function announceGoals(flashedIds, todaysGames) {
 // Load NHL schedule for a 7-day window starting at `weekStart`.
 // If the week spans two months (e.g. Oct 30 - Nov 5), fetches both months
 // and merges the results into gamesData.
-async function loadWeekSchedule(weekStart) {
-    showLoading(true);
+async function loadWeekSchedule(weekStart, opts) {
+    const quiet = !!(opts && opts.quiet);
+    if (!quiet) showLoading(true);
     hideError();
 
     const weekEnd = new Date(weekStart);
@@ -1535,7 +1658,7 @@ async function loadWeekSchedule(weekStart) {
             'Details: ' + error.message
         );
     } finally {
-        showLoading(false);
+        if (!quiet) showLoading(false);
         updateWeekNavButtons();
     }
 }

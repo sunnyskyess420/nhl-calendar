@@ -69,8 +69,11 @@ function normalizeTeam(s) {
     };
 }
 
-async function loadStandings() {
-    if (_standingsCache && (Date.now() - _standingsCacheAt) < STANDINGS_TTL_MS) {
+async function loadStandings(force) {
+    // force = true skips the TTL window. The header's refresh button sends
+    // ?fresh=1, because a payload up to 30 minutes old is precisely what the
+    // user is trying to get past.
+    if (!force && _standingsCache && (Date.now() - _standingsCacheAt) < STANDINGS_TTL_MS) {
         return _standingsCache;
     }
 
@@ -128,7 +131,8 @@ module.exports = async (req, res) => {
     if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
 
     try {
-        const payload = await loadStandings();
+        const force = !!(req.query && (req.query.fresh === '1' || req.query.fresh === 'true'));
+        const payload = await loadStandings(force);
         return res.status(200).json(payload);
     } catch (err) {
         console.error('standings error:', err.message);

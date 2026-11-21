@@ -26,6 +26,11 @@ Live site: **https://nhl-calendar26-27.vercel.app**
   live standings, sortable by every stat column, with the sorting header and
   grouping buttons pinned below the sticky page header. Wild-card spots are
   labeled, favorite teams glow gold, official rank always visible.
+- **Refresh button** — the ⟳ in the header re-reads the current view straight
+  from the NHL, bypassing the in-page caches and the serverless TTL caches
+  (`?fresh=1`), so a finished game or a standings change shows up on demand
+  instead of up to 30 minutes later. The icon spins while it runs and turns
+  into a check when it succeeds.
 - **On load** — the page opens at the top of **today's cell** (calendar views)
   using the measured sticky-header height, so today's games are the first thing
   you see on every visit.

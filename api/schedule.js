@@ -26,8 +26,11 @@ function seasonLabelFromId(seasonId) {
   return `${s.slice(0, 4)}-${s.slice(6, 8)}`;
 }
 
-async function fetchSeasonBounds() {
-  if (_boundsCache && (Date.now() - _boundsCacheAt) < BOUNDS_TTL_MS) {
+// force = true bypasses the 6h TTL. The client's refresh button asks for
+// ?bounds=1&fresh=1 so month navigation limits are reverified against the
+// live season metadata rather than a six-hour-old copy.
+async function fetchSeasonBounds(force) {
+  if (!force && _boundsCache && (Date.now() - _boundsCacheAt) < BOUNDS_TTL_MS) {
     return _boundsCache;
   }
   // Any in-season date returns the same season-wide metadata; today is the
@@ -88,7 +91,8 @@ module.exports = async (req, res) => {
   // Season bounds mode: official NHL season dates for the current season.
   if (req.query && (req.query.bounds === '1' || req.query.bounds === 'true')) {
     try {
-      const bounds = await fetchSeasonBounds();
+      const force = req.query.fresh === '1' || req.query.fresh === 'true';
+      const bounds = await fetchSeasonBounds(force);
       return res.status(200).json({ bounds });
     } catch (err) {
       const msg = (err && err.message) || String(err);

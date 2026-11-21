@@ -31,7 +31,25 @@
             <header>
                 <button id="prevMonth" class="nav-button">&lt;</button>
                 <h1 id="monthTitle">October 2026</h1>
-                <button id="nextMonth" class="nav-button">&gt;</button>
+                <div class="header-actions">
+                    <button id="nextMonth" class="nav-button">&gt;</button>
+                    <!-- Manual refresh: re-fetches the current view from the NHL
+                         API, bypassing both the in-page caches and the
+                         serverless function's TTL caches. The icon spins while
+                         in flight and is swapped for a check on success (CSS
+                         toggles .is-busy / .is-done). -->
+                    <button id="refreshBtn" class="refresh-button" type="button"
+                            aria-label="Refresh scores and standings"
+                            title="Refresh scores and standings">
+                        <svg class="refresh-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                            <path d="M20.5 12a8.5 8.5 0 1 1-2.49-6.01" />
+                            <path d="M20.5 3.5v5h-5" />
+                        </svg>
+                        <svg class="refresh-done" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                            <path d="M4.5 12.5l5 5 10-10" />
+                        </svg>
+                    </button>
+                </div>
             </header>
 
             <div id="favCountdown" class="fav-countdown hidden" role="status"></div>

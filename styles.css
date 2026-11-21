@@ -91,6 +91,114 @@ h1 {
     transform: scale(0.95);
 }
 
+/* Group the next-month arrow with the refresh button so the month title stays
+   centred in the space left over (the header is space-between). */
+.header-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 0 0 auto;
+}
+
+/* ============================================================================
+   Manual refresh button - header, right of the next-month arrow
+
+   Deliberately quieter than the red .nav-button arrows: navigation is the
+   primary action here, refresh is occasional. Three states are driven from
+   app.js: .is-busy (spinning icon, disabled), .is-done (checkmark, ~1.4s) and
+   .is-failed (red rim when the NHL API could not be reached).
+   ============================================================================ */
+.refresh-button {
+    width: 44px;
+    height: 44px;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+
+.refresh-button svg {
+    width: 20px;
+    height: 20px;
+    display: block;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.refresh-button:hover:not(:disabled) {
+    background: rgba(227, 24, 55, 0.9);
+    border-color: #e31837;
+    transform: scale(1.06);
+}
+
+.refresh-button:active:not(:disabled) {
+    transform: scale(0.94);
+}
+
+/* Keyboard-visible focus ring, red to match the nav arrows. */
+.refresh-button:focus-visible {
+    outline: 2px solid #e31837;
+    outline-offset: 2px;
+}
+
+/* Disabled while a refresh is running - cursor feedback instead of a click. */
+.refresh-button:disabled {
+    cursor: progress;
+}
+
+/* Success: the check replaces the arrow until app.js drops .is-done. */
+.refresh-done {
+    display: none;
+    color: #4ade80;
+}
+
+.refresh-button.is-done .refresh-icon {
+    display: none;
+}
+
+.refresh-button.is-done .refresh-done {
+    display: block;
+}
+
+.refresh-button.is-done {
+    border-color: rgba(74, 222, 128, 0.6);
+    background: rgba(74, 222, 128, 0.12);
+}
+
+/* Failure: same footprint, red rim - the old data stays on screen. */
+.refresh-button.is-failed {
+    border-color: rgba(227, 24, 55, 0.85);
+    background: rgba(227, 24, 55, 0.25);
+}
+
+/* Spin while the fetches are in flight. */
+.refresh-button.is-busy .refresh-icon {
+    animation: refresh-spin 0.9s linear infinite;
+    opacity: 0.85;
+}
+
+@keyframes refresh-spin {
+    to { transform: rotate(360deg); }
+}
+
+/* Reduced motion: no spin - a dimmed icon still reads as "working". */
+@media (prefers-reduced-motion: reduce) {
+    .refresh-button.is-busy .refresh-icon {
+        animation: none;
+        opacity: 0.5;
+    }
+}
+
 .loading {
     text-align: center;
     font-size: 1.5em;
@@ -1031,6 +1139,16 @@ h1 {
         height: 40px;
         font-size: 1em;
         padding: 0;
+    }
+
+    /* Keep the refresh button the same tap size as the arrows on phones. */
+    .header-actions {
+        gap: 6px;
+    }
+
+    .refresh-button {
+        width: 40px;
+        height: 40px;
     }
 
     /* Sticky header: remove the -10px side margins that caused horizontal
