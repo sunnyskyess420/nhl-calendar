@@ -1798,8 +1798,14 @@ function renderMyTeamsView() {
     }
 
     // The shared grid renderer fills the container with day cells; the
-    // filter drops every game that doesn't involve a favorite team.
-    renderCalendar(currentDate, { container, gameFilter: gameHasFavorite });
+    // filter drops every game that doesn't involve a favorite team, and
+    // favoritePills renders one slim pill per favorite team (their side
+    // only - logo, abbreviation, score/time) instead of the full matchup.
+    renderCalendar(currentDate, {
+        container,
+        gameFilter: gameHasFavorite,
+        favoritePills: true,
+    });
 
     if (totalGames === 0) {
         const note = document.createElement('div');
@@ -1960,6 +1966,84 @@ function closeDaySheet() {
     unlockBodyScroll();
 }
 
+// Abbreviations of the favorite teams playing in this game (away first,
+// deduped). Used by the My Teams favorite-pill rendering.
+function favoriteTeamsInGame(game) {
+    const out = [];
+    for (const side of ['away', 'home']) {
+        const abbr = game.teams[side].team.abbreviation;
+        if (isFavoriteTeam(abbr) && !out.includes(abbr)) out.push(abbr);
+    }
+    return out;
+}
+
+// Slim calendar pill for the My Teams grid: ONE favorite team's side only -
+// their logo, abbreviation, and score (favorite-perspective) or start time.
+// Final games mark the favorite abbr as winner/loser via the .winner glow.
+function buildFavoriteTeamPill(game, favAbbr) {
+    const pill = document.createElement('div');
+    pill.className = 'game-item favorite';
+
+    const state = game.gameState || game.status.abstractGameState || 'FUT';
+    if (state === 'LIVE' || state === 'CRIT') {
+        pill.classList.add('game-live');
+    } else if (state === 'PRE') {
+        pill.classList.add('game-pre');
+    } else if (state === 'OFF' || state === 'FINAL') {
+        pill.classList.add('game-final');
+    }
+
+    // Team-color treatment matches the Month pills, keyed to the favorite.
+    const color = TEAM_COLORS[favAbbr];
+    if ((state === 'FUT' || state === 'OFF' || state === 'FINAL') && color) {
+        const bg = hexToRgba(color, 0.28);
+        if (bg) pill.style.backgroundColor = bg;
+        pill.style.setProperty('--home-color', color);
+    }
+
+    // Favorite-perspective scores: their score first, opponent second.
+    const isHome = game.teams.home.team.abbreviation === favAbbr;
+    const favScore = isHome ? game.teams.home.score : game.teams.away.score;
+    const oppScore = isHome ? game.teams.away.score : game.teams.home.score;
+    let won = null;
+    if ((state === 'OFF' || state === 'FINAL') &&
+        favScore !== null && favScore !== undefined &&
+        oppScore !== null && oppScore !== undefined) {
+        won = Number(favScore) > Number(oppScore);
+    }
+
+    const logo = document.createElement('img');
+    logo.src = `https://assets.nhle.com/logos/nhl/svg/${favAbbr}_light.svg`;
+    logo.alt = favAbbr;
+    logo.className = 'team-logo';
+
+    const abbr = document.createElement('span');
+    abbr.textContent = favAbbr;
+    abbr.className = 'team-abbr' + (won ? ' winner' : '');
+
+    const scoreSpan = document.createElement('span');
+    scoreSpan.className = 'fav-pill-score';
+    if (favScore !== null && favScore !== undefined) {
+        scoreSpan.textContent = `${favScore}-${oppScore}`;
+        if (state === 'LIVE' || state === 'CRIT') {
+            const badge = liveBadgeText(game);
+            if (badge) scoreSpan.textContent += ' · ' + badge;
+        }
+    } else {
+        const gd = new Date(game.gameDate);
+        scoreSpan.textContent = gd.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    pill.appendChild(logo);
+    pill.appendChild(abbr);
+    pill.appendChild(scoreSpan);
+    pill.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showGameDetails(game);
+    });
+    return pill;
+}
+
 // Render the calendar
 // Render the calendar. opts.container lets My Teams reuse this exact grid
 // inside #myTeamsView; opts.gameFilter limits which games appear (favorites
@@ -2059,7 +2143,11 @@ function renderCalendar(date, opts) {
                         dot.style.backgroundColor = '#00ff66';
                         dot.classList.add('is-live');
                     } else {
-                        dot.style.backgroundColor = TEAM_COLORS[game.teams.away.team.abbreviation] || '#e31837';
+                        // My Teams colors dots by the favorite team, not away.
+                        const dotAbbr = (opts && opts.favoritePills)
+                            ? (favoriteTeamsInGame(game)[0] || game.teams.away.team.abbreviation)
+                            : game.teams.away.team.abbreviation;
+                        dot.style.backgroundColor = TEAM_COLORS[dotAbbr] || '#e31837';
                     }
                     dots.appendChild(dot);
                 });
@@ -2072,8 +2160,17 @@ function renderCalendar(date, opts) {
                 dayCell.appendChild(dots);
                 dayCell.classList.add('compact-tappable');
                 dayCell.addEventListener('click', () => openDaySheet(dateKey, dayGames));
+            } else if (opts && opts.favoritePills) {
+                // My Teams: one pill per favorite team in the game, showing
+                // only that team's logo/abbr/score - not the full matchup.
+                // A game between two favorites produces two pills.
+                dayGames.forEach(game => {
+                    favoriteTeamsInGame(game).forEach(abbr => {
+                        dayCell.appendChild(buildFavoriteTeamPill(game, abbr));
+                    });
+                });
             } else {
-            gamesData[dateKey].forEach(game => {
+            dayGames.forEach(game => {
                 const gameItem = document.createElement('div');
                 gameItem.className = 'game-item';
 

@@ -640,6 +640,20 @@ h1 {
     font-weight: 700;
 }
 
+/* My Teams favorite-team pill: logo + abbr + score/time on one line.
+   Sits inside .game-item so it inherits the pill chrome and scaling. */
+.fav-pill-score {
+    color: #fff;
+    font-weight: 700;
+    margin-left: 5px;
+    font-variant-numeric: tabular-nums;
+}
+
+.game-item.game-live .fav-pill-score,
+.game-item.game-pre .fav-pill-score {
+    color: #fff;
+}
+
 .game-item:hover {
     background: rgba(227, 24, 55, 0.9);
     /* Compose the JS-set pill-scale (default 1) with the hover bump.
