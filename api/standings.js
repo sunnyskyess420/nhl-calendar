@@ -7,37 +7,11 @@
 // most once per TTL and served from module memory in between (same pattern
 // as the season-bounds cache in schedule.js).
 
-const NHL_API_HOST = 'api-web.nhle.com';
+const { fetchNHL } = require('../lib/nhl');
 const STANDINGS_TTL_MS = 30 * 60 * 1000; // 30 min
-const NHL_TIMEOUT_MS = 12000;
 
 let _standingsCache = null;
 let _standingsCacheAt = 0;
-
-// Same fetch style as api/schedule.js: fetch with timeout, clear error on
-// non-OK. Vercel Hobby-tier friendly (no streaming, simple single request).
-const fetchHttps = async (urlPath) => {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), NHL_TIMEOUT_MS);
-    try {
-        const response = await fetch(`https://${NHL_API_HOST}${urlPath}`, {
-            method: 'GET',
-            headers: {
-                'Accept': 'application/json',
-                'User-Agent': 'nhl-calendar/1.0',
-            },
-            signal: controller.signal,
-        });
-        clearTimeout(timeout);
-        if (!response.ok) {
-            throw new Error(`NHL API returned ${response.status}`);
-        }
-        return await response.json();
-    } catch (err) {
-        clearTimeout(timeout);
-        throw err;
-    }
-};
 
 // Flattens one upstream team entry into the fields the front-end table uses.
 function normalizeTeam(s) {
@@ -77,7 +51,7 @@ async function loadStandings(force) {
         return _standingsCache;
     }
 
-    const data = await fetchHttps('/v1/standings/now');
+    const data = await fetchNHL('/v1/standings/now');
     if (!data || !Array.isArray(data.standings) || data.standings.length === 0) {
         throw new Error('no standings data returned by NHL API');
     }

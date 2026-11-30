@@ -199,6 +199,16 @@ h1 {
     }
 }
 
+/* Share button (header, left of refresh): same footprint, slightly dimmer
+   icon so it reads as secondary. Reuses .refresh-button + .is-done states. */
+.share-button {
+    color: rgba(255, 255, 255, 0.75);
+}
+
+.share-button:hover:not(:disabled) {
+    color: #fff;
+}
+
 .loading {
     text-align: center;
     font-size: 1.5em;

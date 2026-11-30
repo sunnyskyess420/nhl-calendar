@@ -2,31 +2,7 @@
 // Returns live game detail from the NHL API: scores, period info, goal list
 // with scorers, assists, time, strength, highlight URLs.
 
-const NHL_API_HOST = 'api-web.nhle.com';
-const NHL_TIMEOUT_MS = 12000;
-
-const fetchGameLanding = async (gameId) => {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), NHL_TIMEOUT_MS);
-  try {
-    const response = await fetch(`https://${NHL_API_HOST}/v1/gamecenter/${gameId}/landing`, {
-      method: 'GET',
-      headers: {
-        'Accept': 'application/json',
-        'User-Agent': 'nhl-calendar/1.0',
-      },
-      signal: controller.signal,
-    });
-    clearTimeout(timeout);
-    if (!response.ok) {
-      throw new Error(`NHL API returned ${response.status}`);
-    }
-    return await response.json();
-  } catch (err) {
-    clearTimeout(timeout);
-    throw err;
-  }
-};
+const { fetchNHL } = require('../lib/nhl');
 
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -46,7 +22,7 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const data = await fetchGameLanding(gameId);
+    const data = await fetchNHL(`/v1/gamecenter/${gameId}/landing`);
 
     // Slim down the response - we only need a subset of fields.
     const away = data.awayTeam || {};

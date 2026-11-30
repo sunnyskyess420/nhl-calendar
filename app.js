@@ -179,7 +179,20 @@ function updateNavButtons() {
 document.addEventListener('DOMContentLoaded', () => {
     registerServiceWorker();
     setupEventListeners();
-    loadSchedule(currentDate);
+    // If the URL carries a route (#/month/..., #/week/..., #/game/...), prime
+    // the browsed date BEFORE the first schedule fetch so we don't load the
+    // wrong month and then immediately refetch the right one.
+    const initialRoute = parseHash();
+    if (initialRoute.view === 'week') {
+        currentWeekStart = initialRoute.weekStart;
+    } else if ((initialRoute.view === 'month' || initialRoute.view === 'myteams') && initialRoute.month) {
+        currentDate = initialRoute.month;
+    }
+    // Week/standings/game routes load their own data in applyHashRoute -
+    // skip the month fetch so a deep link doesn't pull an unneeded month.
+    if (initialRoute.view === 'month' || initialRoute.view === 'myteams' || !location.hash) {
+        loadSchedule(currentDate);
+    }
     // Derive season bounds from live NHL data (falls back to 2026-27 dates).
     initSeasonBounds();
     // Kick off the today-strip fetch + start the adaptive refresh loop
@@ -189,6 +202,8 @@ document.addEventListener('DOMContentLoaded', () => {
     refreshTodayStrip();
     // Adaptive loop: 15s while a favorite team's game is live, else 30s.
     startStripRefreshLoop();
+    // Apply any route in the URL (deep links, shared links, back button).
+    applyHashRoute();
 });
 
 // Register service worker for PWA
@@ -223,6 +238,24 @@ function setupEventListeners() {
     // Manual refresh: re-reads whatever the current view shows from the NHL
     // API, bypassing the page caches and the serverless TTL caches.
     document.getElementById('refreshBtn').addEventListener('click', refreshAppData);
+
+    // Share: copy the hash-route URL for the current view to the clipboard.
+    document.getElementById('shareBtn').addEventListener('click', async () => {
+        const btn = document.getElementById('shareBtn');
+        const url = location.origin + location.pathname + currentRouteHash();
+        try {
+            await navigator.clipboard.writeText(url);
+            btn.classList.add('is-done');
+            btn.title = 'Link copied!';
+            setTimeout(() => { btn.classList.remove('is-done'); btn.title = 'Copy link to this view'; }, 1400);
+        } catch (err) {
+            // Clipboard API unavailable (insecure context / old browser) -
+            // fall back to selecting the URL in a prompt-free way: just tell
+            // the user the link is in the address bar.
+            btn.title = 'Copy failed - the link is in the address bar';
+            setTimeout(() => { btn.title = 'Copy link to this view'; }, 2500);
+        }
+    });
 
     document.getElementById('closeDetails').addEventListener('click', () => {
         closeGameDetails();
@@ -324,6 +357,9 @@ function setupEventListeners() {
     // should appear as soon as today's cell scrolls out of view.
     window.addEventListener('scroll', handleScrollForTodayButton, { passive: true });
 
+    // Browser Back/Forward or a hand-edited hash -> apply the route.
+    window.addEventListener('hashchange', applyHashRoute);
+
     // Mobile swipe: swipe left = next, swipe right = previous.
     // Works on both the month grid and the week view.
     setupSwipeNavigation();
@@ -340,6 +376,13 @@ function setupEventListeners() {
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
         if (e.key === 'ArrowLeft')  { e.preventDefault(); navigateMonth(-1); }
         else if (e.key === 'ArrowRight') { e.preventDefault(); navigateMonth(1); }
+        else if (!e.ctrlKey && !e.metaKey && !e.altKey &&
+                 (e.key === 't' || e.key === 'T')) { e.preventDefault(); jumpToToday(); }
+        else if (!e.ctrlKey && !e.metaKey && !e.altKey &&
+                 e.key >= '1' && e.key <= '4') {
+            e.preventDefault();
+            setView(['month', 'week', 'myteams', 'standings'][Number(e.key) - 1]);
+        }
     });
 }
 
@@ -381,6 +424,7 @@ function setView(view) {
         updateNavButtons();
         updateTodayJumpVisibility();
     }
+    syncHash();
 }
 
 // ============================================================================
@@ -394,8 +438,9 @@ function setView(view) {
 //   3. 24h localStorage bounds cache -> initSeasonBounds(true)
 //      plus the 6h bounds cache in api/schedule.js -> ?fresh=1
 //   4. today-strip "month already loaded" guard -> reset before refetching
-// sw.js never caches /api/* and the functions send Cache-Control: no-store,
-// so nothing else stands between this button and the NHL API.
+// Every request this flow makes carries ?fresh=1, which sw.js passes straight
+// through without touching its offline fallback cache - so nothing stands
+// between this button and the NHL API.
 //
 // The active view decides what is refetched; the today strip and the favorite
 // countdown are always updated because they are visible in every calendar view.
@@ -734,6 +779,7 @@ document.getElementById('standingsView').addEventListener('click', (e) => {
         standingsGroup = groupBtn.dataset.group;
         standingsSort = null; // back to natural ranked order in the new grouping
         renderStandings();
+        syncHash();
         return;
     }
     const sortTh = e.target.closest('th.sortable');
@@ -769,6 +815,7 @@ function jumpToToday() {
         currentDate = new Date();
         loadSchedule(currentDate);
     }
+    syncHash();
 }
 
 // Show or hide the 'Jump to Today' button based on whether today's cell
@@ -849,6 +896,7 @@ function navigateMonth(direction) {
         cal.classList.add(direction > 0 ? 'slide-from-right' : 'slide-from-left');
     }
     loadSchedule(currentDate);
+    syncHash();
 }
 
 // Navigate by one week (7 days) in the given direction.
@@ -873,6 +921,7 @@ function navigateWeek(direction) {
         wv.classList.add(direction > 0 ? 'slide-from-right' : 'slide-from-left');
     }
     loadWeekSchedule(currentWeekStart);
+    syncHash();
 }
 
 // Setup touch swipe navigation. Listens on BOTH the calendar grid and the
@@ -934,6 +983,7 @@ async function loadSchedule(date, opts) {
 
     const year = date.getFullYear();
     const month = date.getMonth() + 1;
+    _scheduleLoadingKey = ymKey(date);
 
     try {
         const response = await fetch(`/api/schedule?year=${year}&month=${month}`);
@@ -1018,6 +1068,7 @@ async function loadSchedule(date, opts) {
         if (!quiet) showLoading(false);
         // Keep navigation arrows in sync
         updateNavButtons();
+        _scheduleLoadingKey = '';
     }
 }
 
@@ -2325,6 +2376,8 @@ function _refitWhenImagesLoaded() {
 // Close the game-details modal and restore background scrolling.
 function closeGameDetails() {
     document.getElementById('gameDetails').classList.add('hidden');
+    _openGamePk = null;
+    syncHash();
     unlockBodyScroll();
 }
 
@@ -2353,6 +2406,10 @@ async function showGameDetails(game) {
     const detailsModal = document.getElementById('gameDetails');
     const detailsTitle = document.getElementById('detailsTitle');
     const detailsContent = document.getElementById('detailsContent');
+
+    // Track the open game so the URL becomes a shareable deep link.
+    _openGamePk = game.gamePk ? String(game.gamePk) : null;
+    syncHash();
 
     detailsTitle.textContent = `${game.teams.away.team.name} @ ${game.teams.home.team.name}`;
 
@@ -2660,10 +2717,61 @@ function updateWatchStatus(msg) {
 
 // ============================================================================
 // GoalWatcher - polls /api/game every N seconds and fires notifications on goals.
+// Watched games persist in localStorage so subscriptions survive reloads.
 // ============================================================================
+const WATCHED_GAMES_KEY = 'nhl-calendar-watched-games';
+
 class GoalWatcher {
     constructor() {
-        this.watched = new Map();  // gameId -> { name, lastGoalCount, pollTimer }
+        this.watched = new Map();  // gameId -> { name, lastGoalCount, pollTimer, restored }
+        this._loadPersisted();
+    }
+
+    // Restore watches saved by a previous session, then resume polling each.
+    // lastGoalCount is persisted too, so a goal scored while the tab was
+    // closed still triggers a notification on the next poll. Entries get a
+    // 'restored' flag for one poll so we don't spam a "Final" notification
+    // for a game that ended hours ago.
+    _loadPersisted() {
+        let saved = [];
+        try {
+            const raw = localStorage.getItem(WATCHED_GAMES_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed)) saved = parsed;
+            }
+        } catch (err) {
+            console.warn('Could not load watched games:', err.message);
+            return;
+        }
+        for (const item of saved) {
+            if (!item || !item.gameId || !item.name) continue;
+            const id = String(item.gameId);
+            if (this.watched.has(id)) continue;
+            this.watched.set(id, {
+                name: item.name,
+                lastGoalCount: typeof item.lastGoalCount === 'number' ? item.lastGoalCount : -1,
+                pollTimer: null,
+                restored: true,
+            });
+        }
+        // Resume polling for everything we just restored (fire-and-forget;
+        // pollGame re-arms its own timer and drops entries that are final).
+        for (const id of this.watched.keys()) {
+            this.pollGame(id);
+        }
+    }
+
+    _persist() {
+        try {
+            const arr = [];
+            for (const [id, entry] of this.watched) {
+                arr.push({ gameId: id, name: entry.name, lastGoalCount: entry.lastGoalCount });
+            }
+            localStorage.setItem(WATCHED_GAMES_KEY, JSON.stringify(arr));
+        } catch (err) {
+            console.warn('Could not save watched games:', err.message);
+        }
     }
 
     isWatching(gameId) {
@@ -2688,7 +2796,8 @@ class GoalWatcher {
             }
         }
 
-        this.watched.set(gameId, { name: gameName, lastGoalCount: -1, pollTimer: null });
+        this.watched.set(gameId, { name: gameName, lastGoalCount: -1, pollTimer: null, restored: false });
+        this._persist();
         // Fire one immediate poll so we record the baseline goal count.
         this.pollGame(gameId);
     }
@@ -2699,6 +2808,7 @@ class GoalWatcher {
         if (!entry) return;
         if (entry.pollTimer) clearTimeout(entry.pollTimer);
         this.watched.delete(gameId);
+        this._persist();
     }
 
     async pollGame(gameId) {
@@ -2724,14 +2834,21 @@ class GoalWatcher {
                     }
                     entry.lastGoalCount = totalGoals;
                 }
+                this._persist();
 
                 // If game is final, send a final notification and stop watching.
+                // Skip the notification for restored watches whose first poll
+                // finds the game already over (it ended while we were closed).
                 if (d.gameState === 'OFF' || d.gameState === 'FINAL') {
-                    this.fireFinalNotification(entry.name, d);
+                    if (!entry.restored) {
+                        this.fireFinalNotification(entry.name, d);
+                        updateWatchStatus('Game is final - stopped watching.');
+                    }
                     this.unwatch(gameId);
-                    updateWatchStatus('Game is final - stopped watching.');
                     return;
                 }
+                // First successful poll done - behave like a normal watch now.
+                entry.restored = false;
             }
         } catch (e) {
             // Transient network errors are OK - we'll retry on the next poll.
@@ -2788,6 +2905,234 @@ Score: ${goal.awayScore}-${goal.homeScore}`;
 
 // Singleton instance - created on script load.
 const goalWatcher = new GoalWatcher();
+
+// ============================================================================
+// Hash routing - every view is linkable and survives reloads:
+//   #/month/2026-10      month grid for a given month
+//   #/week/2026-11-02    7-day week starting on the given date
+//   #/myteams/2026-10    My Teams for a given month
+//   #/standings[/group]  standings tab (group: league | divisions | wildcards)
+//   #/game/<gamePk>      game detail popup (deep link)
+// Navigation uses location.hash so the browser Back button walks history.
+// ============================================================================
+
+let _openGamePk = null;        // gamePk of the open detail modal, else null
+let _routeApplying = false;    // guards syncHash while applyHashRoute runs
+
+function ymKey(date) {
+    return `${date.getFullYear()}-${(date.getMonth() + 1).toString().padStart(2, '0')}`;
+}
+
+function sameMonth(a, b) {
+    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
+}
+
+function sameDay(a, b) {
+    return sameMonth(a, b) && a.getDate() === b.getDate();
+}
+
+// 'YYYY-MM' -> Date (1st of month, local) or null when malformed.
+function dateFromMonthKey(key) {
+    if (!key) return null;
+    const m = /^(\d{4})-(\d{2})$/.exec(key);
+    if (!m) return null;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, 1);
+    return isNaN(d.getTime()) ? null : d;
+}
+
+// 'YYYY-MM-DD' -> Date (local) or null when malformed.
+function dateFromDayKey(key) {
+    if (!key) return null;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+    if (!m) return null;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return isNaN(d.getTime()) ? null : d;
+}
+
+function parseHash() {
+    const raw = (location.hash || '').replace(/^#\/?/, '');
+    if (!raw) return { view: 'month' };
+    const parts = raw.split('/').filter(Boolean);
+    const head = parts[0];
+
+    if (head === 'game' && parts[1]) {
+        return { view: 'game', gameId: parts[1] };
+    }
+    if (head === 'week') {
+        return { view: 'week', weekStart: dateFromDayKey(parts[1]) || getTodayWeekStart() };
+    }
+    if (head === 'myteams') {
+        return { view: 'myteams', month: dateFromMonthKey(parts[1]) };
+    }
+    if (head === 'standings') {
+        const group = ['league', 'divisions', 'wildcards'].includes(parts[1]) ? parts[1] : 'league';
+        return { view: 'standings', group };
+    }
+    if (head === 'month') {
+        return { view: 'month', month: dateFromMonthKey(parts[1]) };
+    }
+    return { view: 'month' };
+}
+
+// The hash that reflects the current UI state (used for share links + sync).
+function currentRouteHash() {
+    if (_openGamePk) return '#/game/' + _openGamePk;
+    switch (currentView) {
+        case 'week':
+            return '#/week/' + localDateKey(currentWeekStart || getTodayWeekStart());
+        case 'myteams':
+            return '#/myteams/' + ymKey(currentDate);
+        case 'standings':
+            return standingsGroup === 'league' ? '#/standings' : '#/standings/' + standingsGroup;
+        default:
+            return '#/month/' + ymKey(currentDate);
+    }
+}
+
+// Push the current state into the URL. Called after every user-initiated
+// navigation; skipped while applyHashRoute is driving state from the URL.
+function syncHash() {
+    if (_routeApplying) return;
+    const h = currentRouteHash();
+    if (location.hash !== h) location.hash = h;
+}
+
+// Build a schedule-shaped game object from a /api/game detail payload, so a
+// deep-linked game can render the modal even when its month was never loaded.
+function scheduleGameFromDetail(d) {
+    const mkTeam = (t) => t ? {
+        team: { name: t.name || t.abbrev || 'Unknown', abbreviation: t.abbrev || '???' },
+        score: (t.score !== undefined ? t.score : null),
+        sog:   (t.sog   !== undefined ? t.sog   : null),
+        logo:  null,
+    } : { team: { name: 'Unknown', abbreviation: '???' }, score: null, sog: null, logo: null };
+    return {
+        gamePk: d.gamePk,
+        gameDate: d.startTimeUTC,
+        venue: { name: d.venue || 'TBD' },
+        status: {
+            abstractGameState: d.gameState || 'Preview',
+            detailedState: d.gameScheduleState || (d.gameState || 'Scheduled'),
+        },
+        gameState: d.gameState || null,
+        period: d.periodDescriptor || null,
+        clock: d.clock || null,
+        teams: { away: mkTeam(d.awayTeam), home: mkTeam(d.homeTeam) },
+    };
+}
+
+// Open a game by NHL gamePk for #/game/<pk> deep links: prefer the rich
+// schedule object from loaded data, else synthesize one from /api/game.
+async function openGameById(gamePk) {
+    const id = String(gamePk);
+    let game = null;
+
+    for (const cache of [_seasonGameCache, gamesData]) {
+        if (!cache) continue;
+        for (const dateKey in cache) {
+            const found = (cache[dateKey] || []).find(g => String(g.gamePk) === id);
+            if (found) { game = found; break; }
+        }
+        if (game) break;
+    }
+
+    if (!game) {
+        try {
+            const r = await fetch(`/api/game?id=${id}`);
+            if (r.ok) game = scheduleGameFromDetail(await r.json());
+        } catch (_) { /* fall through to error */ }
+    }
+
+    if (!game) {
+        showError('Could not find that game - it may not exist or the NHL API is busy.');
+        return;
+    }
+    showGameDetails(game);
+}
+
+// Apply the current location.hash to the UI. Runs on hashchange (back/forward
+// buttons, edited URLs) and once on startup. Every branch is written to be a
+// cheap no-op when the state already matches, so syncHash's hashchange echo
+// can't cause loops or redundant fetches.
+//
+// The game branch awaits a fetch, so a second hashchange can arrive mid-apply
+// (rapid Back presses). Those are queued via _routePending and replayed after
+// the current pass instead of being dropped.
+let _routePending = false;
+async function applyHashRoute() {
+    if (_routeApplying) { _routePending = true; return; }
+    _routeApplying = true;
+    try {
+        do {
+            _routePending = false;
+            await applyHashRouteOnce();
+        } while (_routePending);
+    } finally {
+        _routeApplying = false;
+    }
+}
+
+async function applyHashRouteOnce() {
+    {
+        const route = parseHash();
+
+        if (route.view === 'game') {
+            const pk = String(route.gameId);
+            if (_openGamePk !== pk) await openGameById(pk);
+            return;
+        }
+
+        // Any non-game route closes an open game modal.
+        if (_openGamePk) closeGameDetails();
+
+        if (route.view === 'standings') {
+            standingsGroup = route.group;
+            if (currentView !== 'standings') {
+                setView('standings');
+            } else if (standingsData) {
+                renderStandings();
+            }
+            return;
+        }
+
+        if (route.view === 'week') {
+            const ws = route.weekStart;
+            if (currentView !== 'week') {
+                currentWeekStart = ws;
+                setView('week');
+            } else if (!sameDay(currentWeekStart || ws, ws)) {
+                currentWeekStart = ws;
+                loadWeekSchedule(ws);
+            } else if (!gamesData || Object.keys(gamesData).length === 0) {
+                // Same week already active - only repaint if nothing is loaded.
+                renderWeekView();
+            }
+            return;
+        }
+
+        // month / myteams views share currentDate as their browsed month.
+        const view = route.view === 'myteams' ? 'myteams' : 'month';
+        const target = route.month || new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
+        currentDate = target;
+
+        if (currentView !== view) {
+            // setView kicks off the right load/render for the new view
+            // (currentDate/currentWeekStart are already primed above).
+            setView(view);
+        }
+
+        // Ensure the displayed month actually has data (covers deep links to
+        // a month the user hasn't visited). When the state already matches -
+        // e.g. the echo of our own syncHash - this is a no-op.
+        const needLoad = !monthDataLoaded(target) && _scheduleLoadingKey !== ymKey(target);
+        if (needLoad) loadSchedule(target);
+    }
+}
+
+// Which month loadSchedule is currently fetching ('' when idle). Lets the
+// router tell "already loading" apart from "not loaded" so a deep link to the
+// in-flight month doesn't double-fetch.
+let _scheduleLoadingKey = '';
 
 
 // UI helper functions

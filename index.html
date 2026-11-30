@@ -33,6 +33,16 @@
                 <h1 id="monthTitle">October 2026</h1>
                 <div class="header-actions">
                     <button id="nextMonth" class="nav-button">&gt;</button>
+                    <!-- Share: copies the current view's hash-route URL so the
+                         exact month/week/standings/game can be sent to friends. -->
+                    <button id="shareBtn" class="refresh-button share-button" type="button"
+                            aria-label="Copy link to this view"
+                            title="Copy link to this view">
+                        <svg class="share-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                            <path d="M10 14a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5" />
+                            <path d="M14 10a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5" />
+                        </svg>
+                    </button>
                     <!-- Manual refresh: re-fetches the current view from the NHL
                          API, bypassing both the in-page caches and the
                          serverless function's TTL caches. The icon spins while

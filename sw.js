@@ -64,9 +64,17 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // NEVER cache API calls - always go straight to network.
+    // API calls - network-first with cache fallback. Every successful GET is
+    // stored so previously-viewed months, standings and game details still
+    // render when the device is offline. ?fresh=1 requests (the manual
+    // refresh button) bypass the cache entirely - the user explicitly asked
+    // for live data, and a stale fallback would defeat the purpose.
     if (url.pathname.startsWith('/api/')) {
-        event.respondWith(fetch(event.request));
+        if (url.searchParams.has('fresh')) {
+            event.respondWith(fetch(event.request));
+        } else {
+            event.respondWith(apiNetworkFirst(event.request));
+        }
         return;
     }
 
@@ -112,6 +120,27 @@ async function networkFirst(request) {
             return cachedResponse;
         }
         // Nothing in cache either - rethrow so the browser shows its error page.
+        throw err;
+    }
+}
+
+// Network-first for /api/*: always try the network, but keep the last good
+// response per URL so the app degrades to "last seen" data offline instead
+// of erroring out. Unlike code requests we only cache 200s, and we never
+// serve cache when the network responds (even with an error status).
+async function apiNetworkFirst(request) {
+    const cache = await caches.open(CACHE_NAME);
+    try {
+        const networkResponse = await fetch(request);
+        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+            cache.put(request, networkResponse.clone());
+        }
+        return networkResponse;
+    } catch (err) {
+        const cachedResponse = await cache.match(request);
+        if (cachedResponse) {
+            return cachedResponse;
+        }
         throw err;
     }
 }

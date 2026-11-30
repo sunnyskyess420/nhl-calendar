@@ -1,10 +1,7 @@
 // Vercel serverless function: /api/schedule?year=YYYY&month=MM
-// Uses Node's https module instead of fetch — more reliable on Vercel Hobby tier.
-// Fetches from the new NHL API at api-web.nhle.com.
+// Fetches from the new NHL API at api-web.nhle.com via the shared client.
 
-const https = require('https');
-const NHL_API_HOST = 'api-web.nhle.com';
-const NHL_TIMEOUT_MS = 12000;
+const { fetchNHL } = require('../lib/nhl');
 
 // --------------------------------------------------------------------------
 // Season bounds (module memory cache)
@@ -36,7 +33,7 @@ async function fetchSeasonBounds(force) {
   // Any in-season date returns the same season-wide metadata; today is the
   // most future-proof probe (also works between seasons).
   const today = new Date().toISOString().slice(0, 10);
-  const data = await fetchHttps(`/v1/schedule/${today}`);
+  const data = await fetchNHL(`/v1/schedule/${today}`);
   const firstGame = (data.gameWeek && data.gameWeek[0] &&
                      data.gameWeek[0].games && data.gameWeek[0].games[0]) || null;
   const bounds = {
@@ -54,29 +51,6 @@ async function fetchSeasonBounds(force) {
   _boundsCacheAt = Date.now();
   return bounds;
 }
-
-const fetchHttps = async (urlPath) => {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), NHL_TIMEOUT_MS);
-  try {
-    const response = await fetch(`https://${NHL_API_HOST}${urlPath}`, {
-      method: 'GET',
-      headers: {
-        'Accept': 'application/json',
-        'User-Agent': 'nhl-calendar/1.0',
-      },
-      signal: controller.signal,
-    });
-    clearTimeout(timeout);
-    if (!response.ok) {
-      throw new Error(`NHL API returned ${response.status}`);
-    }
-    return await response.json();
-  } catch (err) {
-    clearTimeout(timeout);
-    throw err;
-  }
-};
 
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -131,7 +105,7 @@ module.exports = async (req, res) => {
 
   try {
     const responses = await Promise.all(
-      weeksToFetch.map((d) => fetchHttps(`/v1/schedule/${d}`))
+      weeksToFetch.map((d) => fetchNHL(`/v1/schedule/${d}`))
     );
 
     // Transform new API response to old shape

@@ -31,6 +31,18 @@ Live site: **https://nhl-calendar26-27.vercel.app**
   (`?fresh=1`), so a finished game or a standings change shows up on demand
   instead of up to 30 minutes later. The icon spins while it runs and turns
   into a check when it succeeds.
+- **Shareable links** — every view has a hash route (`#/month/2026-11`,
+  `#/week/2026-11-02`, `#/standings/wildcards`, `#/game/<id>`), so the exact
+  month, week, standings grouping, or game you're looking at can be copied
+  with the share button and reopened by anyone. Back/forward buttons work.
+- **Persistent goal alerts** — "Notify me of goals" subscriptions survive
+  page reloads (localStorage), and goals scored while the tab was closed
+  still notify on the next poll.
+- **Offline data** — the service worker keeps the last good `/api/*`
+  responses, so previously-viewed months, standings, and game details still
+  render without a connection.
+- **Keyboard shortcuts** — `←`/`→` navigate, `T` jumps to today,
+  `1`–`4` switch views, `Esc` closes popups.
 - **On load** — the page opens at the top of **today's cell** (calendar views)
   using the measured sticky-header height, so today's games are the first thing
   you see on every visit.
@@ -51,26 +63,33 @@ nhl-calendar26-27/
 │   ├── schedule.js         ← /api/schedule?year=YYYY&month=MM (+ ?bounds=1 for season dates)
 │   ├── game.js             ← /api/game?id=…    (live game detail)
 │   └── standings.js        ← /api/standings     (grouped league/division/wild-card tables)
+├── lib/
+│   └── nhl.js              ← shared NHL API client (timeout, headers) for all functions
+├── scripts/
+│   ├── dev-server.js       ← zero-dep local server: statics + /api/* routing
+│   └── new-season.js       ← season rollover: node scripts/new-season.js 2027-28
 ├── vercel.json             ← /api/* rewrite + no-store headers
 └── README.md
 ```
 
-All three serverless functions talk to `api-web.nhle.com` server-side, so the
-browser never hits CORS issues, and each caches upstream responses in module
-memory (schedule bounds 6 h, standings 30 min) to stay friendly to the NHL
-API on Vercel's Hobby tier, without ever exposing it to the browser.
+All three serverless functions talk to `api-web.nhle.com` server-side through
+`lib/nhl.js`, so the browser never hits CORS issues, and each caches upstream
+responses in module memory (schedule bounds 6 h, standings 30 min) to stay
+friendly to the NHL API on Vercel's Hobby tier, without ever exposing it to
+the browser.
 
 ## Development
 
-No build step, no dependencies. Any static server works:
+No build step, no dependencies to install. Node 18+ only:
 
 ```bash
-python3 -m http.server 3000
-# then open http://localhost:3000
+npm run dev     # serves statics + /api/* via scripts/dev-server.js
+npm run check   # syntax-checks all JS
 ```
 
-`/api/*` calls need Vercel to route to the functions — test end-to-end on the
-deployed preview URL, or `vercel dev` locally with the Vercel CLI.
+Then open http://localhost:3000. The dev server routes `/api/*` to the real
+`api/*.js` functions, so the app works fully locally — no Vercel CLI or
+login needed. (`vercel dev` also works if you prefer it.)
 
 ## Deployment
 
