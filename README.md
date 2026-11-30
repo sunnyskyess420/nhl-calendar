@@ -26,15 +26,23 @@ Live site: **https://nhl-calendar26-27.vercel.app**
   live standings, sortable by every stat column, with the sorting header and
   grouping buttons pinned below the sticky page header. Wild-card spots are
   labeled, favorite teams glow gold, official rank always visible.
+- **Playoffs tab** — the postseason bracket grouped by round (1st Round →
+  Conference Finals → Stanley Cup Final). Each series card shows the seed
+  matchup with live series wins, and every game row opens the full game
+  detail modal. Appears automatically once April games are scheduled.
+- **Rich game detail** — tapping any game shows the final/live score, goals
+  with scorers/assists/highlight links, a full penalty list, and a
+  collapsible box score (skaters by points + goalie lines).
 - **Refresh button** — the ⟳ in the header re-reads the current view straight
   from the NHL, bypassing the in-page caches and the serverless TTL caches
   (`?fresh=1`), so a finished game or a standings change shows up on demand
   instead of up to 30 minutes later. The icon spins while it runs and turns
   into a check when it succeeds.
 - **Shareable links** — every view has a hash route (`#/month/2026-11`,
-  `#/myteams/2026-11`, `#/standings/wildcards`, `#/game/<id>`), so the exact
-  month, standings grouping, or game you're looking at can be copied
-  with the share button and reopened by anyone. Back/forward buttons work.
+  `#/myteams/2026-11`, `#/standings/wildcards`, `#/playoffs`, `#/game/<id>`),
+  so the exact month, standings grouping, or game you're looking at can be
+  copied with the share button and reopened by anyone. Back/forward buttons
+  work.
 - **Persistent goal alerts** — "Notify me of goals" subscriptions survive
   page reloads (localStorage), and goals scored while the tab was closed
   still notify on the next poll.
@@ -42,7 +50,7 @@ Live site: **https://nhl-calendar26-27.vercel.app**
   responses, so previously-viewed months, standings, and game details still
   render without a connection.
 - **Keyboard shortcuts** — `←`/`→` navigate months, `T` jumps to today,
-  `1`–`3` switch views, `Esc` closes popups.
+  `1`–`4` switch views, `Esc` closes popups.
 - **On load** — the page opens at the top of **today's cell** (calendar views)
   using the measured sticky-header height, so today's games are the first thing
   you see on every visit.
@@ -53,7 +61,7 @@ Live site: **https://nhl-calendar26-27.vercel.app**
 
 ```
 nhl-calendar/
-├── index.html              ← single page; four views switched by header tabs
+├── index.html              ← single page; five views switched by header tabs
 ├── app.js                  ← all view logic + rendering + favorites (localStorage)
 ├── styles.css              ← theming; responsive down to 600px (compact dots mode)
 ├── sw.js                   ← service worker (network-first for code, cache-first for images)
@@ -61,8 +69,9 @@ nhl-calendar/
 ├── icons/favicon.svg
 ├── api/
 │   ├── schedule.js         ← /api/schedule?year=YYYY&month=MM (+ ?bounds=1 for season dates)
-│   ├── game.js             ← /api/game?id=…    (live game detail)
-│   └── standings.js        ← /api/standings     (grouped league/division/wild-card tables)
+│   ├── game.js             ← /api/game?id=…    (live detail: goals, penalties, box score)
+│   ├── standings.js        ← /api/standings     (grouped league/division/wild-card tables)
+│   └── playoffs.js         ← /api/playoffs?year=YYYY  (bracket by round, series wins)
 ├── lib/
 │   └── nhl.js              ← shared NHL API client (timeout, headers) for all functions
 ├── scripts/

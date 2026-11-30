@@ -21,6 +21,7 @@ const API_ROUTES = {
     '/api/schedule': require('../api/schedule'),
     '/api/game':     require('../api/game'),
     '/api/standings':require('../api/standings'),
+    '/api/playoffs': require('../api/playoffs'),
 };
 
 const MIME = {

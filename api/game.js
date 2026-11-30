@@ -1,8 +1,47 @@
 // Vercel serverless function: /api/game?id=<gamePk>
 // Returns live game detail from the NHL API: scores, period info, goal list
-// with scorers, assists, time, strength, highlight URLs.
+// with scorers, assists, time, strength, highlight URLs, penalties, and a
+// slimmed-down box score (skaters + goalies).
 
 const { fetchNHL } = require('../lib/nhl');
+
+// playerByGameStats name fields are plain strings already; guard anyway.
+function playerDisplayName(p) {
+  if (!p) return 'Unknown';
+  if (p.name) return p.name;
+  const first = (p.firstName && p.firstName.default) || '';
+  const last = (p.lastName && p.lastName.default) || '';
+  return (first + ' ' + last).trim() || 'Unknown';
+}
+
+// Slim one team's boxscore: skaters sorted by points, then goalies.
+function slimTeamStats(teamStats) {
+  if (!teamStats) return { skaters: [], goalies: [] };
+  const skaters = [];
+  for (const group of ['forwards', 'defense']) {
+    for (const p of (teamStats[group] || [])) {
+      skaters.push({
+        num: p.sweaterNumber ?? null,
+        name: p.name || playerDisplayName(p),
+        pos: p.position || null,
+        g: p.goals ?? 0, a: p.assists ?? 0, pts: p.points ?? 0,
+        pm: p.plusMinus ?? null, pim: p.pim ?? 0, sog: p.sog ?? 0,
+        hits: p.hits ?? 0, blk: p.blockedShots ?? 0,
+        pp: p.powerPlayGoals ?? 0, toi: p.toi || null,
+      });
+    }
+  }
+  skaters.sort((a, b) => (b.pts - a.pts) || (b.g - a.g));
+  const goalies = (teamStats.goalies || []).map(p => ({
+    num: p.sweaterNumber ?? null,
+    name: p.name || playerDisplayName(p),
+    sv: p.savePctg ?? null,
+    sa: p.saveShotsAgainst ?? null,
+    ga: p.goalsAgainst ?? null,
+    toi: p.toi || null,
+  }));
+  return { skaters, goalies };
+}
 
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -22,7 +61,12 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const data = await fetchNHL(`/v1/gamecenter/${gameId}/landing`);
+    // Landing has scoring/penalties/three-stars; boxscore has player stats.
+    // Boxscore failure must not sink the whole detail response.
+    const [data, boxscore] = await Promise.all([
+      fetchNHL(`/v1/gamecenter/${gameId}/landing`),
+      fetchNHL(`/v1/gamecenter/${gameId}/boxscore`).catch(() => null),
+    ]);
 
     // Slim down the response - we only need a subset of fields.
     const away = data.awayTeam || {};
@@ -58,6 +102,34 @@ module.exports = async (req, res) => {
       }
     }
 
+    // Flatten penalties into a single list (per period -> per penalty).
+    const penalties = [];
+    const penaltyPeriods = Array.isArray(summary.penalties) ? summary.penalties : [];
+    for (const periodPenalties of penaltyPeriods) {
+      const pd = periodPenalties.periodDescriptor || {};
+      if (!Array.isArray(periodPenalties.penalties)) continue;
+      for (const p of periodPenalties.penalties) {
+        penalties.push({
+          period: pd.number || null,
+          periodType: pd.periodType || null,
+          timeInPeriod: p.timeInPeriod || null,
+          team: (p.teamAbbrev && p.teamAbbrev.default) || null,
+          player: playerDisplayName(p.committedByPlayer),
+          num: (p.committedByPlayer && p.committedByPlayer.sweaterNumber) || null,
+          duration: p.duration || null,
+          type: p.type || null,                     // 'MIN' | 'MATCH'
+          desc: p.descKey || null,                  // e.g. 'holding', 'tripping'
+        });
+      }
+    }
+
+    // Player stats from the boxscore endpoint (may be null if it failed).
+    const pbg = (boxscore && boxscore.playerByGameStats) || null;
+    const playerStats = pbg ? {
+      away: slimTeamStats(pbg.awayTeam),
+      home: slimTeamStats(pbg.homeTeam),
+    } : null;
+
     return res.status(200).json({
       gamePk: data.id,
       gameState: data.gameState || null,                    // 'LIVE' | 'OFF' | 'FUT' | 'PRE' | 'CRIT'
@@ -79,6 +151,8 @@ module.exports = async (req, res) => {
         sog: home.sog !== undefined ? home.sog : null,
       },
       goals: goals,
+      penalties: penalties,
+      playerStats: playerStats,
     });
   } catch (err) {
     const msg = (err && err.message) || String(err);

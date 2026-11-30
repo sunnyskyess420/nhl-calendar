@@ -984,6 +984,124 @@ h1 {
     border-bottom-style: solid;
 }
 
+.penalty-item {
+    background: rgba(255, 255, 255, 0.04);
+    border-left: 3px solid #f0a030;
+    border-radius: 8px;
+    padding: 10px 15px;
+    margin-bottom: 8px;
+    font-size: 0.9em;
+    line-height: 1.5;
+}
+
+.penalty-time {
+    color: #888;
+    font-size: 0.82em;
+    margin-bottom: 3px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.penalty-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 2px;
+}
+
+.penalty-player {
+    color: #fff;
+    font-weight: 600;
+}
+
+.penalty-team {
+    color: #f0a030;
+    font-weight: 600;
+}
+
+.penalty-info {
+    color: #999;
+    font-size: 0.85em;
+}
+
+.penalties-section h3 {
+    color: #f0a030;
+    border-bottom-color: rgba(240, 160, 48, 0.3);
+}
+
+.boxscore-details {
+    margin-top: 20px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    padding: 12px 15px;
+}
+
+.boxscore-details summary {
+    cursor: pointer;
+    color: #e31837;
+    font-weight: 600;
+    font-size: 1.05em;
+    user-select: none;
+}
+
+.boxscore-teams {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    margin-top: 12px;
+}
+
+.boxscore-team h4 {
+    color: #fff;
+    font-size: 0.95em;
+    margin-bottom: 8px;
+}
+
+.boxscore-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.boxscore-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.8em;
+    white-space: nowrap;
+}
+
+.boxscore-table th {
+    color: #888;
+    font-weight: 600;
+    font-size: 0.78em;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    padding: 4px 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    text-align: right;
+}
+
+.boxscore-table th:nth-child(-n+3),
+.boxscore-table td:nth-child(-n+3) {
+    text-align: left;
+}
+
+.boxscore-table td {
+    color: #ccc;
+    padding: 4px 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    text-align: right;
+}
+
+.boxscore-table .bs-num { color: #666; width: 2em; }
+.boxscore-table .bs-name { color: #fff; }
+.boxscore-table .bs-pos { color: #888; }
+.boxscore-table .bs-pts { color: #fff; font-weight: 700; }
+.boxscore-goalies {
+    margin-top: 10px;
+}
+
 .detail-actions {
     display: flex;
     gap: 10px;
@@ -1805,6 +1923,159 @@ h1 {
 /* ============================================================================
    Standings tab — grouping buttons + sortable tables
    ========================================================================= */
+.playoffs-view {
+    padding: 4px 2px 40px;
+}
+
+.playoffs-empty {
+    text-align: center;
+    padding: 40px 16px;
+    color: rgba(255, 255, 255, 0.6);
+    line-height: 1.6;
+}
+
+.playoff-round {
+    margin-bottom: 28px;
+}
+
+.playoff-round-title {
+    color: #e31837;
+    font-size: 1.15em;
+    margin: 0 0 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(227, 24, 55, 0.3);
+}
+
+.series-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 14px;
+}
+
+.series-card {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    padding: 12px 14px;
+}
+
+.series-card.series-decided {
+    border-color: rgba(227, 24, 55, 0.35);
+}
+
+.series-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 10px;
+    color: #aaa;
+    font-size: 0.8em;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.series-needed {
+    color: #666;
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.series-seeds {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 10px;
+}
+
+.series-seed {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.series-seed-name {
+    flex: 1;
+    color: #ddd;
+    font-size: 0.92em;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.series-seed-wins {
+    color: #fff;
+    font-weight: 700;
+    font-size: 1.05em;
+    min-width: 1.4em;
+    text-align: right;
+}
+
+.series-seed.series-winner {
+    background: rgba(227, 24, 55, 0.15);
+    border-left: 3px solid #e31837;
+}
+
+.series-seed.series-winner .series-seed-name {
+    color: #fff;
+}
+
+.series-games {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.series-game {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #bbb;
+    font-size: 0.82em;
+    padding: 5px 8px;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.15s ease;
+}
+
+.series-game:hover {
+    background: rgba(255, 255, 255, 0.07);
+    color: #fff;
+}
+
+.sg-num {
+    color: #666;
+    width: 1.8em;
+    flex-shrink: 0;
+}
+
+.sg-date {
+    color: #888;
+    width: 4.2em;
+    flex-shrink: 0;
+}
+
+.sg-score {
+    flex: 1;
+    color: #ddd;
+}
+
+.sg-state {
+    color: #e31837;
+    font-weight: 600;
+    font-size: 0.85em;
+}
+
+/* ============================================================================
+   Standings tab — grouping buttons + sortable tables
+   ================================================================= */
 .standings-view {
     padding: 4px 2px 40px;
 }

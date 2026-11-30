@@ -8,6 +8,6 @@
   "license": "MIT",
   "scripts": {
     "dev": "node scripts/dev-server.js",
-    "check": "node --check app.js && node --check sw.js && node --check api/schedule.js && node --check api/game.js && node --check api/standings.js && node --check lib/nhl.js && node --check scripts/dev-server.js"
+    "check": "node --check app.js && node --check sw.js && node --check api/schedule.js && node --check api/game.js && node --check api/standings.js && node --check api/playoffs.js && node --check lib/nhl.js && node --check scripts/dev-server.js"
   }
 }

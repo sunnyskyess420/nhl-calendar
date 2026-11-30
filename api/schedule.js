@@ -1,7 +1,7 @@
 // Vercel serverless function: /api/schedule?year=YYYY&month=MM
 // Fetches from the new NHL API at api-web.nhle.com via the shared client.
 
-const { fetchNHL } = require('../lib/nhl');
+const { fetchNHL, toScheduleGame } = require('../lib/nhl');
 
 // --------------------------------------------------------------------------
 // Season bounds (module memory cache)
@@ -122,43 +122,7 @@ module.exports = async (req, res) => {
         // September navigable (the old hardcoded Oct 1 gate used to exclude it).
         const oldShapeGames = day.games
           .filter((g) => g.gameType !== 1)
-          .map((g) => {
-          const away = g.awayTeam || {};
-          const home = g.homeTeam || {};
-          const awayName = (away.commonName && away.commonName.default) ||
-                           (away.name && away.name.default) ||
-                           (away.placeName && away.placeName.default) || 'Unknown';
-          const homeName = (home.commonName && home.commonName.default) ||
-                           (home.name && home.name.default) ||
-                           (home.placeName && home.placeName.default) || 'Unknown';
-          const venueName = (g.venue && (g.venue.default || g.venue)) || 'TBD';
-          return {
-            gameDate: g.startTimeUTC,
-            gamePk: g.id,                               // NHL game ID for /api/game?id=...
-            venue: { name: venueName },
-            status: {
-              abstractGameState: g.gameState || 'Preview',
-              detailedState: g.gameScheduleState || (g.gameState || 'Scheduled'),
-            },
-            gameState: g.gameState || null,             // 'FUT' | 'PRE' | 'LIVE' | 'CRIT' | 'OFF' | 'FINAL'
-            period: g.periodDescriptor || null,         // { number, periodType, maxRegulationPeriods }
-            clock: g.clock || null,                    // { timeRemaining, secondsRemaining } (live games only)
-            teams: {
-              away: {
-                team: { name: awayName, abbreviation: away.abbrev || '???' },
-                score: (away.score !== undefined ? away.score : null),
-                sog:   (away.sog   !== undefined ? away.sog   : null),
-                logo:  away.logo   || null,
-              },
-              home: {
-                team: { name: homeName, abbreviation: home.abbrev || '???' },
-                score: (home.score !== undefined ? home.score : null),
-                sog:   (home.sog   !== undefined ? home.sog   : null),
-                logo:  home.logo   || null,
-              },
-            },
-          };
-        });
+          .map((g) => toScheduleGame(g));
 
         if (datesMap.has(day.date)) {
           datesMap.get(day.date).push(...oldShapeGames);

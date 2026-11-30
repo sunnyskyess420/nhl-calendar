@@ -4,7 +4,7 @@
 
 let currentDate = new Date();
 let gamesData = [];
-let currentView = 'month';             // 'month', 'myteams' or 'standings'
+let currentView = 'month';             // 'month', 'myteams', 'standings' or 'playoffs'
 let initialTodayScrollDone = false;
 // ============================================================================
 // Season bounds - derived from live NHL schedule data (see initSeasonBounds).
@@ -315,6 +315,7 @@ function setupEventListeners() {
     document.getElementById('viewMonth').addEventListener('click', () => setView('month'));
     document.getElementById('viewMyTeams').addEventListener('click', () => setView('myteams'));
     document.getElementById('viewStandings').addEventListener('click', () => setView('standings'));
+    document.getElementById('viewPlayoffs').addEventListener('click', () => setView('playoffs'));
 
     // Re-render calendar when viewport crosses the narrow breakpoint so the
     // day-of-week labels switch between 'Sun' and 'S' as the user resizes
@@ -325,6 +326,7 @@ function setupEventListeners() {
         if (gamesData && Object.keys(gamesData).length > 0) {
             if (currentView === 'myteams') renderMyTeamsView();
             else if (currentView === 'standings') renderStandings();
+            else if (currentView === 'playoffs' && playoffsData) renderPlayoffs();
             else                          renderCalendar(currentDate);
         }
     };
@@ -373,9 +375,9 @@ function setupEventListeners() {
         else if (!e.ctrlKey && !e.metaKey && !e.altKey &&
                  (e.key === 't' || e.key === 'T')) { e.preventDefault(); jumpToToday(); }
         else if (!e.ctrlKey && !e.metaKey && !e.altKey &&
-                 e.key >= '1' && e.key <= '3') {
+                 e.key >= '1' && e.key <= '4') {
             e.preventDefault();
-            setView(['month', 'myteams', 'standings'][Number(e.key) - 1]);
+            setView(['month', 'myteams', 'standings', 'playoffs'][Number(e.key) - 1]);
         }
     });
 }
@@ -389,11 +391,13 @@ function setView(view) {
     document.getElementById('viewMonth').classList.toggle('active', view === 'month');
     document.getElementById('viewMyTeams').classList.toggle('active', view === 'myteams');
     document.getElementById('viewStandings').classList.toggle('active', view === 'standings');
+    document.getElementById('viewPlayoffs').classList.toggle('active', view === 'playoffs');
 
     // Show/hide the appropriate container.
     document.getElementById('calendar').classList.toggle('hidden', view !== 'month');
     document.getElementById('myTeamsView').classList.toggle('hidden', view !== 'myteams');
     document.getElementById('standingsView').classList.toggle('hidden', view !== 'standings');
+    document.getElementById('playoffsView').classList.toggle('hidden', view !== 'playoffs');
     // The day-of-week row (Sun Mon Tue...) only makes sense in month view.
     document.getElementById('dayHeaders').classList.toggle('hidden', view !== 'month');
 
@@ -407,6 +411,8 @@ function setView(view) {
         }
     } else if (view === 'standings') {
         loadStandings();
+    } else if (view === 'playoffs') {
+        loadPlayoffs();
     } else {
         renderCalendar(currentDate);
         updateNavButtons();
@@ -466,6 +472,8 @@ async function refreshAppData() {
         // 2. The data behind the view the user is actually looking at.
         if (currentView === 'standings') {
             await loadStandings(true, { quiet: true });
+        } else if (currentView === 'playoffs') {
+            await loadPlayoffs(true, { quiet: true });
         } else {
             // Month and My Teams both render from the displayed month.
             await loadSchedule(currentDate, { quiet: true });
@@ -843,6 +851,154 @@ function handleScrollForTodayButton() {
         updateTodayJumpVisibility();
         _scrollRaf = 0;
     });
+}
+
+// ============================================================================
+// Playoffs tab — bracket by round from /api/playoffs
+// ============================================================================
+
+let playoffsData = null;   // last good /api/playoffs payload
+let playoffsYear = null;   // calendar year the fetched bracket belongs to
+
+// The postseason for a season is played Apr-Jun of the season's END year
+// (seasonEnd is ~early June of that year). Off-season the endpoint simply
+// returns an empty series list.
+function currentPlayoffYear() {
+    return seasonEnd.getFullYear();
+}
+
+// Fetch the bracket (whenever NULL/stale-year or the caller forces a refresh)
+// and (re)render the tab. Mirrors loadStandings' quiet/error contract.
+async function loadPlayoffs(force, opts) {
+    const quiet = !!(opts && opts.quiet);
+    const container = document.getElementById('playoffsView');
+    const year = currentPlayoffYear();
+
+    if (playoffsData && playoffsYear === year && !force) {
+        renderPlayoffs();
+        return;
+    }
+
+    if (!quiet) {
+        container.innerHTML = '<div class="standings-loading">Loading playoff bracket…</div>';
+    }
+
+    try {
+        const url = `/api/playoffs?year=${year}` + (force ? '&fresh=1' : '');
+        const response = await fetch(url);
+        if (!response.ok) {
+            let msg = `Server returned ${response.status}`;
+            try {
+                const errBody = await response.json();
+                if (errBody && errBody.error) msg = errBody.error;
+            } catch (_) {}
+            throw new Error(msg);
+        }
+        playoffsData = await response.json();
+        playoffsYear = year;
+        renderPlayoffs();
+    } catch (error) {
+        console.error('Error loading playoffs:', error);
+        if (quiet) throw error;
+        container.innerHTML =
+            '<div class="standings-error">Could not load the playoff bracket. ' +
+            'The NHL API may be busy - try again in a minute.<br>Details: ' +
+            String(error.message || error).replace(/</g, '&lt;') + '</div>';
+    }
+}
+
+// Render the bracket grouped by round (1st Round ... Stanley Cup Final).
+// Series cards show seed teams + series wins; each game row opens the
+// regular game-detail modal.
+function renderPlayoffs() {
+    const container = document.getElementById('playoffsView');
+    if (!container || !playoffsData) return;
+
+    const series = playoffsData.series || [];
+    if (series.length === 0) {
+        container.innerHTML =
+            `<div class="playoffs-empty">No playoff games for ${playoffsData.year} yet.<br>` +
+            'The bracket will appear here once the postseason starts in April.</div>';
+        return;
+    }
+
+    // Flat game index so each rendered row can reopen its game modal.
+    const flatGames = [];
+
+    // Group series under their round title, preserving API order.
+    const roundTitles = [];
+    const roundMap = new Map();
+    for (const s of series) {
+        const title = s.title || (s.round ? `Round ${s.round}` : 'Playoffs');
+        if (!roundMap.has(title)) {
+            roundMap.set(title, []);
+            roundTitles.push(title);
+        }
+        roundMap.get(title).push(s);
+    }
+
+    container.innerHTML = roundTitles.map(title => `
+        <div class="playoff-round">
+            <h3 class="playoff-round-title">${escapeHtml(title)}</h3>
+            <div class="series-grid">
+                ${roundMap.get(title).map(s => renderSeriesCard(s, flatGames)).join('')}
+            </div>
+        </div>
+    `).join('');
+
+    container.onclick = (e) => {
+        const el = e.target.closest('[data-pg]');
+        if (el) showGameDetails(flatGames[Number(el.dataset.pg)]);
+    };
+}
+
+// One series card: seed matchup with wins + its game list.
+function renderSeriesCard(s, flatGames) {
+    const winnerSide = s.decided
+        ? (s.topSeed.wins >= s.neededToWin ? 'top' : 'bottom')
+        : null;
+    const seedRow = (seed, side) => `
+        <div class="series-seed${winnerSide === side ? ' series-winner' : ''}">
+            <span class="series-seed-name">${escapeHtml(seed.name || seed.abbrev || 'TBD')}</span>
+            <span class="series-seed-wins">${seed.wins}</span>
+        </div>`;
+
+    const games = (s.games || []).map(g => {
+        const idx = flatGames.length;
+        flatGames.push(g);
+        const away = g.teams.away;
+        const home = g.teams.home;
+        const hasScore = away.score !== null && away.score !== undefined &&
+                         home.score !== null && home.score !== undefined;
+        const score = hasScore ? `${away.score}–${home.score}` : 'vs';
+        const dt = new Date(g.gameDate);
+        const dateStr = isNaN(dt.getTime()) ? '' :
+            dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        const state = g.gameState || '';
+        const status = (state === 'LIVE' || state === 'CRIT') ? 'Live'
+            : (state === 'OFF' || state === 'FINAL') ? 'Final' : '';
+        const num = g.seriesGameNumber ? `G${g.seriesGameNumber}` : '';
+        return `
+            <button type="button" class="series-game" data-pg="${idx}">
+                <span class="sg-num">${num}</span>
+                <span class="sg-date">${escapeHtml(dateStr)}</span>
+                <span class="sg-score">${escapeHtml(away.team.abbreviation)} ${score} ${escapeHtml(home.team.abbreviation)}</span>
+                ${status ? `<span class="sg-state">${status}</span>` : ''}
+            </button>`;
+    }).join('');
+
+    return `
+        <div class="series-card${s.decided ? ' series-decided' : ''}">
+            <div class="series-head">
+                ${s.letter ? `Series ${escapeHtml(String(s.letter))}` : ''}
+                <span class="series-needed">first to ${s.neededToWin}</span>
+            </div>
+            <div class="series-seeds">
+                ${seedRow(s.topSeed, 'top')}
+                ${seedRow(s.bottomSeed, 'bottom')}
+            </div>
+            <div class="series-games">${games}</div>
+        </div>`;
 }
 
 // Helper: navigate to the previous or next month, respecting season bounds.
@@ -2344,6 +2500,51 @@ function renderLiveDetail(detail) {
         goalsHtml = '<div class="no-goals">No scoring in this game.</div>';
     }
 
+    // Penalties list
+    const penalties = detail.penalties || [];
+    let penaltiesHtml = '';
+    if (penalties.length > 0) {
+        const items = penalties.map(p => {
+            const periodLabel = formatPeriodLabel(p.period, p.periodType);
+            const desc = p.desc ? p.desc.replace(/_/g, ' ') : 'Penalty';
+            const descLabel = desc.charAt(0).toUpperCase() + desc.slice(1);
+            const durLabel = p.type === 'MATCH'
+                ? 'Match penalty'
+                : `${p.duration || '?'} min`;
+            return `
+                <div class="penalty-item">
+                    <div class="penalty-time">${escapeHtml(periodLabel)} ${escapeHtml(p.timeInPeriod || '')}</div>
+                    <div class="penalty-main">
+                        <span class="penalty-player">${escapeHtml(p.player)}${p.num ? ` (#${p.num})` : ''}</span>
+                        <span class="penalty-team">${escapeHtml(p.team || '')}</span>
+                    </div>
+                    <div class="penalty-info">${escapeHtml(descLabel)} · ${escapeHtml(durLabel)}</div>
+                </div>
+            `;
+        }).join('');
+        penaltiesHtml = `
+            <div class="goals-section penalties-section">
+                <h3>Penalties</h3>
+                ${items}
+            </div>
+        `;
+    }
+
+    // Box score (collapsible - skaters sorted by points + goalies)
+    let boxscoreHtml = '';
+    const ps = detail.playerStats;
+    if (ps && ((ps.away && ps.away.skaters.length) || (ps.home && ps.home.skaters.length))) {
+        boxscoreHtml = `
+            <details class="boxscore-details">
+                <summary>Box Score</summary>
+                <div class="boxscore-teams">
+                    ${renderBoxscoreTeam(ps.away, away.abbrev, away.name)}
+                    ${renderBoxscoreTeam(ps.home, home.abbrev, home.name)}
+                </div>
+            </details>
+        `;
+    }
+
     // Action buttons (notify + refresh). Hide notify if game is final.
     const showNotify = (state !== 'OFF' && state !== 'FINAL');
     const notifyLabel = goalWatcher.isWatching(detail.gamePk) ? 'Stop watching' : 'Notify me of goals';
@@ -2355,7 +2556,56 @@ function renderLiveDetail(detail) {
         <div id="watchStatus" class="watch-status"></div>
     `;
 
-    return badge + scoreHtml + sogHtml + goalsHtml + actionHtml;
+    return badge + scoreHtml + sogHtml + goalsHtml + penaltiesHtml + boxscoreHtml + actionHtml;
+}
+
+// Render one team's boxscore: skater table + goalie table.
+function renderBoxscoreTeam(teamStats, abbrev, teamName) {
+    if (!teamStats) return '';
+    const skaters = teamStats.skaters || [];
+    const goalies = teamStats.goalies || [];
+    const skaterRows = skaters.map(p => `
+        <tr>
+            <td class="bs-num">${p.num ?? ''}</td>
+            <td class="bs-name">${escapeHtml(p.name)}</td>
+            <td class="bs-pos">${escapeHtml(p.pos || '')}</td>
+            <td>${p.g}</td><td>${p.a}</td><td class="bs-pts">${p.pts}</td>
+            <td>${p.pm ?? ''}</td><td>${p.pim || ''}</td><td>${p.sog || ''}</td>
+            <td>${p.hits || ''}</td>
+        </tr>
+    `).join('');
+    const goalieRows = goalies.map(p => `
+        <tr>
+            <td class="bs-num">${p.num ?? ''}</td>
+            <td class="bs-name">${escapeHtml(p.name)}</td>
+            <td>${p.sv !== null && p.sv !== undefined ? escapeHtml(String(p.sv)) : '-'}</td>
+            <td>${p.sa ?? ''}</td>
+            <td>${p.ga ?? ''}</td>
+            <td>${p.toi ? escapeHtml(p.toi) : ''}</td>
+        </tr>
+    `).join('');
+    const goalieTable = goalies.length ? `
+        <table class="boxscore-table boxscore-goalies">
+            <thead>
+                <tr><th>#</th><th>Goalie</th><th>SV%</th><th>SA</th><th>GA</th><th>TOI</th></tr>
+            </thead>
+            <tbody>${goalieRows}</tbody>
+        </table>
+    ` : '';
+    return `
+        <div class="boxscore-team">
+            <h4>${escapeHtml(abbrev || '')} ${escapeHtml(teamName || '')}</h4>
+            <div class="boxscore-wrap">
+                <table class="boxscore-table">
+                    <thead>
+                        <tr><th>#</th><th>Player</th><th>Pos</th><th>G</th><th>A</th><th>P</th><th>+/-</th><th>PIM</th><th>SOG</th><th>HIT</th></tr>
+                    </thead>
+                    <tbody>${skaterRows}</tbody>
+                </table>
+                ${goalieTable}
+            </div>
+        </div>
+    `;
 }
 
 // Render a colored status badge for the game state.
@@ -2721,6 +2971,9 @@ function parseHash() {
         const group = ['league', 'divisions', 'wildcards'].includes(parts[1]) ? parts[1] : 'league';
         return { view: 'standings', group };
     }
+    if (head === 'playoffs') {
+        return { view: 'playoffs' };
+    }
     if (head === 'month') {
         return { view: 'month', month: dateFromMonthKey(parts[1]) };
     }
@@ -2735,6 +2988,8 @@ function currentRouteHash() {
             return '#/myteams/' + ymKey(currentDate);
         case 'standings':
             return standingsGroup === 'league' ? '#/standings' : '#/standings/' + standingsGroup;
+        case 'playoffs':
+            return '#/playoffs';
         default:
             return '#/month/' + ymKey(currentDate);
     }
@@ -2842,6 +3097,15 @@ async function applyHashRouteOnce() {
                 setView('standings');
             } else if (standingsData) {
                 renderStandings();
+            }
+            return;
+        }
+
+        if (route.view === 'playoffs') {
+            if (currentView !== 'playoffs') {
+                setView('playoffs');
+            } else if (playoffsData) {
+                renderPlayoffs();
             }
             return;
         }
