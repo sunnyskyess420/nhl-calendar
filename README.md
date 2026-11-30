@@ -19,7 +19,6 @@ Live site: **https://nhl-calendar26-27.vercel.app**
 - **Month view** — desktop-style calendar grid with team-colored game pills,
   home/away layout, and live in-game updates (scores, period and clock badges)
   that refresh adaptively every 15 s while a favorite team is live, else 30 s.
-- **Week view** — day cards for a rolling week, centered on today.
 - **My Teams view** — your favorited teams' games for the displayed month, plus
   a next-game countdown in the header and gold highlights everywhere favorites
   appear.
@@ -33,8 +32,8 @@ Live site: **https://nhl-calendar26-27.vercel.app**
   instead of up to 30 minutes later. The icon spins while it runs and turns
   into a check when it succeeds.
 - **Shareable links** — every view has a hash route (`#/month/2026-11`,
-  `#/week/2026-11-02`, `#/standings/wildcards`, `#/game/<id>`), so the exact
-  month, week, standings grouping, or game you're looking at can be copied
+  `#/myteams/2026-11`, `#/standings/wildcards`, `#/game/<id>`), so the exact
+  month, standings grouping, or game you're looking at can be copied
   with the share button and reopened by anyone. Back/forward buttons work.
 - **Persistent goal alerts** — "Notify me of goals" subscriptions survive
   page reloads (localStorage), and goals scored while the tab was closed
@@ -42,8 +41,8 @@ Live site: **https://nhl-calendar26-27.vercel.app**
 - **Offline data** — the service worker keeps the last good `/api/*`
   responses, so previously-viewed months, standings, and game details still
   render without a connection.
-- **Keyboard shortcuts** — `←`/`→` navigate, `T` jumps to today,
-  `1`–`4` switch views, `Esc` closes popups.
+- **Keyboard shortcuts** — `←`/`→` navigate months, `T` jumps to today,
+  `1`–`3` switch views, `Esc` closes popups.
 - **On load** — the page opens at the top of **today's cell** (calendar views)
   using the measured sticky-header height, so today's games are the first thing
   you see on every visit.

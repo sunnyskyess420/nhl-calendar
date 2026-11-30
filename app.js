@@ -4,8 +4,7 @@
 
 let currentDate = new Date();
 let gamesData = [];
-let currentView = 'month';             // 'month', 'week', 'myteams' or 'standings'
-let currentWeekStart = null;            // Date (first day of displayed week) when in week view
+let currentView = 'month';             // 'month', 'myteams' or 'standings'
 let initialTodayScrollDone = false;
 // ============================================================================
 // Season bounds - derived from live NHL schedule data (see initSeasonBounds).
@@ -15,8 +14,7 @@ let initialTodayScrollDone = false;
 // fetch. They are replaced at runtime by /api/schedule?bounds=1, which returns
 // the season dates published by the NHL (regularSeasonStartDate /
 // playoffEndDate), cached for 24h in localStorage. Never hardcode new dates
-// elsewhere - navigation limits, week-view guards and messages all read these
-// variables. When the season rolls over, update these three lines once the NHL
+// elsewhere - navigation limits and messages all read these variables. When the season rolls over, update these three lines once the NHL
 // publishes the new schedule (or let the bounds fetch correct them).
 // ============================================================================
 let seasonStart = new Date(2026, 8, 29);  // Sep 29, 2026 - regular season start
@@ -121,7 +119,6 @@ function applySeasonBounds(b) {
 // which the old Oct 1 fallback blocked but the real season covers).
 function refreshNavAfterBoundsChange() {
   updateNavButtons();
-  if (currentView === 'week') updateWeekNavButtons();
   const errorEl = document.getElementById('error');
   const errorVisible = errorEl && !errorEl.classList.contains('hidden');
   if (errorVisible && isInSeason(currentDate)) {
@@ -181,16 +178,14 @@ function updateNavButtons() {
 document.addEventListener('DOMContentLoaded', () => {
     registerServiceWorker();
     setupEventListeners();
-    // If the URL carries a route (#/month/..., #/week/..., #/game/...), prime
-    // the browsed date BEFORE the first schedule fetch so we don't load the
-    // wrong month and then immediately refetch the right one.
+    // If the URL carries a route (#/month/..., #/myteams/..., #/game/...),
+    // prime the browsed date BEFORE the first schedule fetch so we don't load
+    // the wrong month and then immediately refetch the right one.
     const initialRoute = parseHash();
-    if (initialRoute.view === 'week') {
-        currentWeekStart = initialRoute.weekStart;
-    } else if ((initialRoute.view === 'month' || initialRoute.view === 'myteams') && initialRoute.month) {
+    if ((initialRoute.view === 'month' || initialRoute.view === 'myteams') && initialRoute.month) {
         currentDate = initialRoute.month;
     }
-    // Week/standings/game routes load their own data in applyHashRoute -
+    // Standings/game routes load their own data in applyHashRoute -
     // skip the month fetch so a deep link doesn't pull an unneeded month.
     if (initialRoute.view === 'month' || initialRoute.view === 'myteams' || !location.hash) {
         loadSchedule(currentDate);
@@ -316,9 +311,8 @@ function setupEventListeners() {
         }, { passive: true });
     }
 
-    // View toggle tabs - switch between Month, Week and My Teams views.
+    // View toggle tabs - switch between Month, My Teams and Standings views.
     document.getElementById('viewMonth').addEventListener('click', () => setView('month'));
-    document.getElementById('viewWeek').addEventListener('click', () => setView('week'));
     document.getElementById('viewMyTeams').addEventListener('click', () => setView('myteams'));
     document.getElementById('viewStandings').addEventListener('click', () => setView('standings'));
 
@@ -329,8 +323,7 @@ function setupEventListeners() {
     const handleMQChange = () => {
         // Only re-render if we already have data loaded.
         if (gamesData && Object.keys(gamesData).length > 0) {
-            if (currentView === 'week') renderWeekView();
-            else if (currentView === 'myteams') renderMyTeamsView();
+            if (currentView === 'myteams') renderMyTeamsView();
             else if (currentView === 'standings') renderStandings();
             else                          renderCalendar(currentDate);
         }
@@ -363,11 +356,10 @@ function setupEventListeners() {
     window.addEventListener('hashchange', applyHashRoute);
 
     // Mobile swipe: swipe left = next, swipe right = previous.
-    // Works on both the month grid and the week view.
+    // Works on the month grid, My Teams list and standings tables.
     setupSwipeNavigation();
 
     // Keyboard arrow keys: Left = previous, Right = next.
-    // In month view this navigates months; in week view it navigates weeks.
     // Ignore when focus is in an input/textarea, or when the modal is open
     // (so arrow keys don't fight with scrolling inside the popup).
     document.addEventListener('keydown', (e) => {
@@ -381,37 +373,31 @@ function setupEventListeners() {
         else if (!e.ctrlKey && !e.metaKey && !e.altKey &&
                  (e.key === 't' || e.key === 'T')) { e.preventDefault(); jumpToToday(); }
         else if (!e.ctrlKey && !e.metaKey && !e.altKey &&
-                 e.key >= '1' && e.key <= '4') {
+                 e.key >= '1' && e.key <= '3') {
             e.preventDefault();
-            setView(['month', 'week', 'myteams', 'standings'][Number(e.key) - 1]);
+            setView(['month', 'myteams', 'standings'][Number(e.key) - 1]);
         }
     });
 }
 
-// Switch between month, week and my-teams views.
+// Switch between month, my-teams and standings views.
 function setView(view) {
     if (view === currentView) return;
     currentView = view;
 
     // Update tab active state.
     document.getElementById('viewMonth').classList.toggle('active', view === 'month');
-    document.getElementById('viewWeek').classList.toggle('active', view === 'week');
     document.getElementById('viewMyTeams').classList.toggle('active', view === 'myteams');
     document.getElementById('viewStandings').classList.toggle('active', view === 'standings');
 
     // Show/hide the appropriate container.
     document.getElementById('calendar').classList.toggle('hidden', view !== 'month');
-    document.getElementById('weekView').classList.toggle('hidden', view !== 'week');
     document.getElementById('myTeamsView').classList.toggle('hidden', view !== 'myteams');
     document.getElementById('standingsView').classList.toggle('hidden', view !== 'standings');
     // The day-of-week row (Sun Mon Tue...) only makes sense in month view.
     document.getElementById('dayHeaders').classList.toggle('hidden', view !== 'month');
 
-    if (view === 'week') {
-        // First time entering week view, or returning to it. Center on today.
-        if (!currentWeekStart) currentWeekStart = getTodayWeekStart();
-        loadWeekSchedule(currentWeekStart);
-    } else if (view === 'myteams') {
+    if (view === 'myteams') {
         // My Teams view reuses the displayed month's data; loadSchedule
         // dispatches rendering based on the active view.
         if (monthDataLoaded(currentDate)) {
@@ -480,10 +466,6 @@ async function refreshAppData() {
         // 2. The data behind the view the user is actually looking at.
         if (currentView === 'standings') {
             await loadStandings(true, { quiet: true });
-        } else if (currentView === 'week') {
-            await loadWeekSchedule(currentWeekStart || getTodayWeekStart(), { quiet: true });
-            syncTodayStripAfterRefresh();
-            await refreshTodayStrip();
         } else {
             // Month and My Teams both render from the displayed month.
             await loadSchedule(currentDate, { quiet: true });
@@ -524,7 +506,7 @@ function announceRefresh(ok) {
 // just refetched covers today, gamesData now holds fresh games for today, so
 // the guard can stay and refreshTodayStrip only re-reads live game detail -
 // otherwise it would fetch the very same month a second time. If the view is a
-// different month (or week) than today, drop the guard so the strip refetches.
+// different month than today, drop the guard so the strip refetches.
 function syncTodayStripAfterRefresh() {
     const todayKey = localDateKey(new Date());
     if (!gamesData || !gamesData[todayKey]) _todayStripLoadedMonth = null;
@@ -539,12 +521,6 @@ function monthDataLoaded(date) {
         if (key.startsWith(prefix)) return true;
     }
     return false;
-}
-
-// Compute the start of the week centered on today (today minus 3 days).
-function getTodayWeekStart() {
-    const t = new Date();
-    return new Date(t.getFullYear(), t.getMonth(), t.getDate() - 3);
 }
 
 // ============================================================================
@@ -800,23 +776,17 @@ document.getElementById('standingsView').addEventListener('click', (e) => {
 
 
 
-// Jump to today's date from anywhere in the calendar.
-// - In month view: sets currentDate to today, loads that month, scrolls to today's cell.
-// - In week view: sets currentWeekStart to today-centered week, loads it, scrolls to today's card.
-// Also closes the modal if it's open (so the user can see the calendar).
+// Jump to today's date from anywhere in the calendar: sets currentDate to
+// today, loads that month, scrolls to today's cell. Also closes the modal if
+// it's open (so the user can see the calendar).
 function jumpToToday() {
     // Close the modal if open so we can see the calendar.
     if (!document.getElementById('gameDetails').classList.contains('hidden')) {
         closeGameDetails();
     }
 
-    if (currentView === 'week') {
-        currentWeekStart = getTodayWeekStart();
-        loadWeekSchedule(currentWeekStart);
-    } else {
-        currentDate = new Date();
-        loadSchedule(currentDate);
-    }
+    currentDate = new Date();
+    loadSchedule(currentDate);
     syncHash();
 }
 
@@ -833,8 +803,6 @@ function updateTodayJumpVisibility() {
     let todayEl = null;
     if (currentView === 'myteams') {
         todayEl = null;  // month list has no today cell - show button when away
-    } else if (currentView === 'week') {
-        todayEl = document.querySelector('.week-day-card.is-today');
     } else {
         todayEl = document.querySelector('.day-cell.today');
     }
@@ -877,13 +845,9 @@ function handleScrollForTodayButton() {
     });
 }
 
-// Helper: navigate to previous or next period (month or week, depending on
-// current view), respecting season bounds. `direction` is -1 or +1.
+// Helper: navigate to the previous or next month, respecting season bounds.
+// `direction` is -1 or +1.
 function navigateMonth(direction) {
-    if (currentView === 'week') {
-        navigateWeek(direction);
-        return;
-    }
     const prevBtn = document.getElementById('prevMonth');
     const nextBtn = document.getElementById('nextMonth');
     if (direction < 0 && prevBtn && prevBtn.disabled) return;
@@ -901,39 +865,13 @@ function navigateMonth(direction) {
     syncHash();
 }
 
-// Navigate by one week (7 days) in the given direction.
-function navigateWeek(direction) {
-    if (!currentWeekStart) currentWeekStart = getTodayWeekStart();
-    const candidate = new Date(currentWeekStart);
-    candidate.setDate(candidate.getDate() + (direction * 7));
-    // Season guard: don't allow navigating to a week that starts before the
-    // season begins or ends after the season does. Be slightly lenient - if
-    // any day of the candidate week is within season, allow it.
-    const weekEnd = new Date(candidate);
-    weekEnd.setDate(weekEnd.getDate() + 6);
-    const seasonStartDay = new Date(seasonStart.getFullYear(), seasonStart.getMonth(), seasonStart.getDate());
-    const seasonEndDay = new Date(seasonEnd.getFullYear(), seasonEnd.getMonth(), seasonEnd.getDate());
-    if (weekEnd < seasonStartDay || candidate > seasonEndDay) return;
-
-    currentWeekStart = candidate;
-    const wv = document.getElementById('weekView');
-    if (wv) {
-        wv.classList.remove('slide-from-left', 'slide-from-right');
-        void wv.offsetWidth;
-        wv.classList.add(direction > 0 ? 'slide-from-right' : 'slide-from-left');
-    }
-    loadWeekSchedule(currentWeekStart);
-    syncHash();
-}
-
-// Setup touch swipe navigation. Listens on BOTH the calendar grid and the
-// week view so swipes work regardless of which view is active.
+// Setup touch swipe navigation. Listens on the calendar grid, My Teams list
+// and standings tables so swipes work regardless of which view is active.
 // Threshold: 50px horizontal travel, and horizontal must exceed vertical
 // by 1.5x so vertical scrolls don't accidentally trigger navigation.
 function setupSwipeNavigation() {
     const targets = [
         document.getElementById('calendar'),
-        document.getElementById('weekView'),
         document.getElementById('myTeamsView')
     ];
     for (const cal of targets) {
@@ -1018,11 +956,8 @@ async function loadSchedule(date, opts) {
             const scrollToTodayTop = () => {
                 // If the user has already switched to another view in the first
                 // second, don't yank the page back to a calendar cell.
-                if (currentView !== 'month' && currentView !== 'week') return;
-                const todayEl =
-                    currentView === 'week'
-                        ? document.querySelector('.week-day-card.is-today')
-                        : document.querySelector('.day-cell.today');
+                if (currentView !== 'month') return;
+                const todayEl = document.querySelector('.day-cell.today');
 
                 if (!todayEl) return;
 
@@ -1074,7 +1009,7 @@ async function loadSchedule(date, opts) {
     }
 }
 
-// In-memory season cache: union of every month/week fetch this session.
+// In-memory season cache: union of every month fetch this session.
 // Lets the My Teams countdown find the next favorite game across all months
 // seen so far (today's month is always loaded, so the rest of this month is
 // covered at minimum). Fresh fetches replace per-date entries, so cached
@@ -1159,9 +1094,7 @@ function gameHasFavorite(game) {
 // gold border highlight appears immediately. Cheap operation since it's
 // pure DOM (no refetch).
 function refreshAfterFavoritesChange() {
-    if (currentView === 'week') {
-        renderWeekView();
-    } else if (currentView === 'myteams') {
+    if (currentView === 'myteams') {
         renderMyTeamsView();
     } else {
         renderCalendar(currentDate);
@@ -1657,189 +1590,13 @@ function announceGoals(flashedIds, todaysGames) {
     window.setTimeout(() => { region.textContent = lines.join(' '); }, 50);
 }
 
-// Load NHL schedule for a 7-day window starting at `weekStart`.
-// If the week spans two months (e.g. Oct 30 - Nov 5), fetches both months
-// and merges the results into gamesData.
-async function loadWeekSchedule(weekStart, opts) {
-    const quiet = !!(opts && opts.quiet);
-    if (!quiet) showLoading(true);
-    hideError();
-
-    const weekEnd = new Date(weekStart);
-    weekEnd.setDate(weekEnd.getDate() + 6);
-
-    // Build a list of unique {year, month} pairs covering the week.
-    const monthsToFetch = [];
-    const seen = new Set();
-    const addMonth = (d) => {
-        const key = `${d.getFullYear()}-${d.getMonth() + 1}`;
-        if (!seen.has(key)) {
-            seen.add(key);
-            monthsToFetch.push({ year: d.getFullYear(), month: d.getMonth() + 1 });
-        }
-    };
-    addMonth(weekStart);
-    addMonth(weekEnd);
-
-    try {
-        const responses = await Promise.all(
-            monthsToFetch.map(m =>
-                fetch(`/api/schedule?year=${m.year}&month=${m.month}`)
-                    .then(r => {
-                        if (!r.ok) throw new Error(`Server returned ${r.status}`);
-                        return r.json();
-                    })
-            )
-        );
-
-        // Merge all responses into gamesData.
-        gamesData = {};
-        for (const data of responses) {
-            const merged = processScheduleData(data);
-            for (const dateKey in merged) {
-                gamesData[dateKey] = merged[dateKey];
-            }
-        }
-
-        renderWeekView();
-        updateTodayJumpVisibility();
-    } catch (error) {
-        console.error('Error loading week schedule:', error);
-        showError(
-            'Could not load NHL schedule. ' +
-            'The site may be updating — try refreshing in a minute. ' +
-            'Details: ' + error.message
-        );
-    } finally {
-        if (!quiet) showLoading(false);
-        updateWeekNavButtons();
-    }
-}
-
-// Render the 7-day week view as a vertical list of cards.
-// Each card shows the day name, date, and that day's games with the
-// same visual treatment as the month view (team colors, W/L, live pulse).
-function renderWeekView() {
-    const weekView = document.getElementById('weekView');
-    if (!weekView) return;
-    weekView.innerHTML = '';
-
-    const monthTitle = document.getElementById('monthTitle');
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    // Update the header title to show the week's date range.
-    const dayNamesLong = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const monthShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-    const startStr = `${monthShort[currentWeekStart.getMonth()]} ${currentWeekStart.getDate()}`;
-    const endStr = (currentWeekStart.getMonth() === weekEnd(currentWeekStart).getMonth() &&
-                    currentWeekStart.getFullYear() === weekEnd(currentWeekStart).getFullYear())
-        ? `${weekEnd(currentWeekStart).getDate()}`
-        : `${monthShort[weekEnd(currentWeekStart).getMonth()]} ${weekEnd(currentWeekStart).getDate()}`;
-    const yearStr = currentWeekStart.getFullYear() === weekEnd(currentWeekStart).getFullYear()
-        ? `${currentWeekStart.getFullYear()}`
-        : `${currentWeekStart.getFullYear()}-${weekEnd(currentWeekStart).getFullYear()}`;
-    monthTitle.textContent = `${startStr} - ${endStr}, ${yearStr}`;
-
-    // Render 7 day cards.
-    for (let i = 0; i < 7; i++) {
-        const dayDate = new Date(currentWeekStart);
-        dayDate.setDate(dayDate.getDate() + i);
-        const dateKey = `${dayDate.getFullYear()}-${(dayDate.getMonth() + 1).toString().padStart(2, '0')}-${dayDate.getDate().toString().padStart(2, '0')}`;
-        const isToday = dayDate.getTime() === today.getTime();
-
-        const card = document.createElement('div');
-        card.className = 'week-day-card';
-        if (isToday) card.classList.add('is-today');
-
-        // Card header: day name + date number.
-        const cardHeader = document.createElement('div');
-        cardHeader.className = 'week-card-header';
-        const dayName = document.createElement('span');
-        dayName.className = 'week-day-name';
-        dayName.textContent = dayNamesLong[dayDate.getDay()];
-        const dateNum = document.createElement('span');
-        dateNum.className = 'week-date-num';
-        dateNum.textContent = `${monthShort[dayDate.getMonth()]} ${dayDate.getDate()}`;
-        if (isToday) {
-            const todayBadge = document.createElement('span');
-            todayBadge.className = 'today-badge';
-            todayBadge.textContent = 'TODAY';
-            dateNum.appendChild(todayBadge);
-        }
-        cardHeader.appendChild(dayName);
-        cardHeader.appendChild(dateNum);
-        card.appendChild(cardHeader);
-
-        // Card body: games for this day (or 'no games' message).
-        const cardBody = document.createElement('div');
-        cardBody.className = 'week-card-body';
-
-        const dayGames = gamesData[dateKey] || [];
-        if (dayGames.length === 0) {
-            const empty = document.createElement('div');
-            empty.className = 'week-no-games';
-            empty.textContent = 'No games scheduled';
-            cardBody.appendChild(empty);
-        } else {
-            let dayHasLive = false;
-            dayGames.forEach(game => {
-                const state = game.gameState || game.status.abstractGameState || 'FUT';
-                if (state === 'LIVE' || state === 'CRIT') dayHasLive = true;
-                // Shared row builder (also used by My Teams + the mobile day sheet).
-                cardBody.appendChild(buildGameRow(game));
-            });
-            if (dayHasLive) card.classList.add('has-live');
-        }
-        card.appendChild(cardBody);
-        weekView.appendChild(card);
-    }
-
-    // Auto-scroll: if today's card is in this week, scroll to it; else scroll to top.
-    const todayCard = weekView.querySelector('.week-day-card.is-today');
-    if (todayCard) {
-        requestAnimationFrame(() => {
-            todayCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        });
-    } else {
-        // Today isn't in this week - scroll to top of page so user sees the
-        // start of the week, not a random scroll position.
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-
-    // Auto-shrink pills to fit (week-view pills are wider so usually don't
-    // need scaling, but call this for consistency with month view).
-    fitPillsToCells();
-}
-
-// Helper: compute the last day (Date) of a 7-day week starting at `weekStart`.
-function weekEnd(weekStart) {
-    const e = new Date(weekStart);
-    e.setDate(e.getDate() + 6);
-    return e;
-}
-
-// Update nav button disabled state based on whether the week can go
-// earlier/later within the season.
-function updateWeekNavButtons() {
-    const prevBtn = document.getElementById('prevMonth');
-    const nextBtn = document.getElementById('nextMonth');
-    if (!currentWeekStart || !prevBtn || !nextBtn) return;
-    const weekEndDate = weekEnd(currentWeekStart);
-    const seasonStartDay = new Date(seasonStart.getFullYear(), seasonStart.getMonth(), seasonStart.getDate());
-    const seasonEndDay = new Date(seasonEnd.getFullYear(), seasonEnd.getMonth(), seasonEnd.getDate());
-    prevBtn.disabled = (weekEndDate <= seasonStartDay);
-    nextBtn.disabled = (currentWeekStart >= seasonEndDay);
-}
-
 // ============================================================================
 // My Teams view - favorite-team games for the displayed month
 // ============================================================================
 
 // Render the My Teams view: favorite-team games grouped by date for the
 // month the user is currently navigating (prev/next arrows still work).
-// Shares the week-view pill markup so visuals stay consistent.
+// Shares the shared game-row markup so visuals stay consistent.
 function renderMyTeamsView() {
     const container = document.getElementById('myTeamsView');
     if (!container) return;
@@ -1849,8 +1606,8 @@ function renderMyTeamsView() {
                        'July', 'August', 'September', 'October', 'November', 'December'];
     const monthLabel = `${monthNames[currentDate.getMonth()]} ${currentDate.getFullYear()}`;
 
-    // Keep the header title in sync with the browsed month (the calendar and
-    // week view update it in their own render paths).
+    // Keep the header title in sync with the browsed month (the calendar
+    // updates it in its own render path).
     document.getElementById('monthTitle').textContent = monthLabel;
 
     // No favorites at all - helpful empty state with a quick way into month view.
@@ -1934,7 +1691,7 @@ function isNarrowViewport() {
     return window.matchMedia('(max-width: 600px)').matches;
 }
 
-// Build a game row shared by the week view, My Teams view and the mobile day
+// Build a game row shared by the My Teams view and the mobile day
 // sheet: team colors, logos, winner highlight, live/pre/final state classes,
 // favorite gold border, score (or start time) and the live period+clock.
 // `extraClasses` appends view-specific classes; `onOpen(game)` replaces the
@@ -2327,7 +2084,7 @@ function fitPillsToCells() {
 
 // Internal: do one pass of measurement + scale-setting.
 function _fitPillsOnce() {
-    const pills = document.querySelectorAll('#calendar .game-item, #weekView .game-item');
+    const pills = document.querySelectorAll('#calendar .game-item, #myTeamsView .game-item');
     pills.forEach(pill => {
         const sw = pill.scrollWidth;
         const cw = pill.clientWidth;
@@ -2362,7 +2119,7 @@ function _fitPillsOnce() {
 let _imagesFitRan = false;
 function _refitWhenImagesLoaded() {
     if (_imagesFitRan) return;
-    const imgs = document.querySelectorAll('#calendar .game-item img, #weekView .game-item img');
+    const imgs = document.querySelectorAll('#calendar .game-item img, #myTeamsView .game-item img');
     if (imgs.length === 0) return;
     const allLoaded = Array.from(imgs).every(img => img.complete && img.naturalWidth > 0);
     if (allLoaded) {
@@ -2911,7 +2668,6 @@ const goalWatcher = new GoalWatcher();
 // ============================================================================
 // Hash routing - every view is linkable and survives reloads:
 //   #/month/2026-10      month grid for a given month
-//   #/week/2026-11-02    7-day week starting on the given date
 //   #/myteams/2026-10    My Teams for a given month
 //   #/standings[/group]  standings tab (group: league | divisions | wildcards)
 //   #/game/<gamePk>      game detail popup (deep link)
@@ -2923,14 +2679,6 @@ let _routeApplying = false;    // guards syncHash while applyHashRoute runs
 
 function ymKey(date) {
     return `${date.getFullYear()}-${(date.getMonth() + 1).toString().padStart(2, '0')}`;
-}
-
-function sameMonth(a, b) {
-    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
-}
-
-function sameDay(a, b) {
-    return sameMonth(a, b) && a.getDate() === b.getDate();
 }
 
 // 'YYYY-MM' -> Date (1st of month, local) or null when malformed.
@@ -2961,7 +2709,10 @@ function parseHash() {
         return { view: 'game', gameId: parts[1] };
     }
     if (head === 'week') {
-        return { view: 'week', weekStart: dateFromDayKey(parts[1]) || getTodayWeekStart() };
+        // Legacy route from before the Week view was removed: show the month
+        // containing that date instead of dead-ending on an unknown view.
+        const d = dateFromDayKey(parts[1]);
+        return { view: 'month', month: d ? new Date(d.getFullYear(), d.getMonth(), 1) : null };
     }
     if (head === 'myteams') {
         return { view: 'myteams', month: dateFromMonthKey(parts[1]) };
@@ -2980,8 +2731,6 @@ function parseHash() {
 function currentRouteHash() {
     if (_openGamePk) return '#/game/' + _openGamePk;
     switch (currentView) {
-        case 'week':
-            return '#/week/' + localDateKey(currentWeekStart || getTodayWeekStart());
         case 'myteams':
             return '#/myteams/' + ymKey(currentDate);
         case 'standings':
@@ -3097,21 +2846,6 @@ async function applyHashRouteOnce() {
             return;
         }
 
-        if (route.view === 'week') {
-            const ws = route.weekStart;
-            if (currentView !== 'week') {
-                currentWeekStart = ws;
-                setView('week');
-            } else if (!sameDay(currentWeekStart || ws, ws)) {
-                currentWeekStart = ws;
-                loadWeekSchedule(ws);
-            } else if (!gamesData || Object.keys(gamesData).length === 0) {
-                // Same week already active - only repaint if nothing is loaded.
-                renderWeekView();
-            }
-            return;
-        }
-
         // month / myteams views share currentDate as their browsed month.
         const view = route.view === 'myteams' ? 'myteams' : 'month';
         const target = route.month || new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
@@ -3119,7 +2853,7 @@ async function applyHashRouteOnce() {
 
         if (currentView !== view) {
             // setView kicks off the right load/render for the new view
-            // (currentDate/currentWeekStart are already primed above).
+            // (currentDate is already primed above).
             setView(view);
         }
 

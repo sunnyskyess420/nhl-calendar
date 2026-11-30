@@ -298,9 +298,7 @@ h1 {
     background: rgba(0, 0, 0, 0.25);
     border-radius: 10px;
     padding: 3px;
-    /* Hide the toggle row when day headers are hidden (week view doesn't need it,
-       but we keep it visible since the tabs ARE the toggle). Actually we always
-       show it - the tabs are how you switch back. */
+    /* The tab row is always visible - the tabs are how you switch views. */
 }
 
 .view-tab {
@@ -504,63 +502,8 @@ h1 {
 }
 
 /* ============================================================================
-   Week view - vertical list of day cards
+   Shared game-row styles (My Teams view + mobile day sheet)
    ============================================================================ */
-
-.week-view {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    margin-bottom: 20px;
-}
-
-.week-view.hidden {
-    display: none;
-}
-
-.week-day-card {
-    background: rgba(255, 255, 255, 0.04);
-    border: 2px solid transparent;
-    border-radius: 12px;
-    overflow: hidden;
-    transition: border-color 0.2s ease;
-}
-
-/* Today's card gets a subtle highlight. */
-.week-day-card.is-today {
-    border-color: #00ff66;
-    box-shadow: 0 0 12px rgba(0, 255, 102, 0.2);
-}
-
-/* Cards with a live game get the same pulsing border as in month view. */
-.week-day-card.has-live {
-    border-color: #00ff66;
-    animation: pulse-live-border 2s ease-in-out infinite;
-}
-
-.week-card-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 10px 14px;
-    background: rgba(227, 24, 55, 0.15);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.week-day-name {
-    font-size: 1em;
-    font-weight: 700;
-    color: #fff;
-    letter-spacing: 0.5px;
-}
-
-.week-date-num {
-    font-size: 0.9em;
-    color: #aaa;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
 
 .today-badge {
     background: #00ff66;
@@ -572,13 +515,6 @@ h1 {
     letter-spacing: 0.5px;
 }
 
-.week-card-body {
-    padding: 6px 8px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
 .week-no-games {
     color: #666;
     font-style: italic;
@@ -586,7 +522,7 @@ h1 {
     font-size: 0.9em;
 }
 
-/* Week-view game items get horizontal layout (vs stacked in month view):
+/* Game rows get horizontal layout (vs stacked in month view):
    away logo+abbr | @ | home logo+abbr | score
    Score is shown to the right, time shown for scheduled games. */
 .game-item.week-game-item {
@@ -1220,24 +1156,6 @@ h1 {
         margin: 0 1px;
     }
 
-    /* ===== Week view on mobile - cards take full width ===== */
-    .week-view {
-        gap: 8px;
-        margin-bottom: 10px;
-    }
-
-    .week-card-header {
-        padding: 8px 10px;
-    }
-
-    .week-day-name {
-        font-size: 0.9em;
-    }
-
-    .week-date-num {
-        font-size: 0.8em;
-    }
-
     .today-badge {
         font-size: 0.65em;
         padding: 1px 4px;
@@ -1522,7 +1440,7 @@ h1 {
    + star button styling in the game detail modal.
    ============================================================================ */
 
-/* Gold glow on calendar pills + week-view pills containing a favorite team.
+/* Gold glow on calendar pills + game rows containing a favorite team.
    Distinct from the green live-game pulse and the green winner highlight.
    Uses a bright gold border + soft outer glow + subtle inner glow. */
 .game-item.favorite,
