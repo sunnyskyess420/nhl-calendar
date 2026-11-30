@@ -10,16 +10,18 @@ let initialTodayScrollDone = false;
 // ============================================================================
 // Season bounds - derived from live NHL schedule data (see initSeasonBounds).
 //
-// The values below are the OFFICIAL 2026-27 dates and act as an instant
-// fallback so the calendar works before (or without) the bounds fetch.
-// They are replaced at runtime by /api/schedule?bounds=1, which returns the
-// season dates published by the NHL (regularSeasonStartDate / playoffEndDate),
-// cached for 24h in localStorage. Never hardcode new dates elsewhere -
-// navigation limits, week-view guards and messages all read these variables.
+// The values below are the OFFICIAL dates for the current season and act as
+// an instant fallback so the calendar works before (or without) the bounds
+// fetch. They are replaced at runtime by /api/schedule?bounds=1, which returns
+// the season dates published by the NHL (regularSeasonStartDate /
+// playoffEndDate), cached for 24h in localStorage. Never hardcode new dates
+// elsewhere - navigation limits, week-view guards and messages all read these
+// variables. When the season rolls over, update these three lines once the NHL
+// publishes the new schedule (or let the bounds fetch correct them).
 // ============================================================================
 let seasonStart = new Date(2026, 8, 29);  // Sep 29, 2026 - regular season start
 let seasonEnd   = new Date(2027, 5, 10);  // Jun 10, 2027 - playoff end date
-let seasonLabel = '2026-27';              // human-readable label for messages
+let seasonLabel = 'current';              // human-readable label for messages
 
 // NHL team brand colors keyed by 3-letter abbreviation.
 // Used to color the calendar game pills: pill background = away team color,
@@ -193,7 +195,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (initialRoute.view === 'month' || initialRoute.view === 'myteams' || !location.hash) {
         loadSchedule(currentDate);
     }
-    // Derive season bounds from live NHL data (falls back to 2026-27 dates).
+    // Derive season bounds from live NHL data (falls back to built-in dates).
     initSeasonBounds();
     // Kick off the today-strip fetch + start the adaptive refresh loop
     // (15s while a favorite team's game is live, else 30s — only LIVE/PRE

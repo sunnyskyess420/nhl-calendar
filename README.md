@@ -1,9 +1,10 @@
-# NHL Calendar 2026-27
+# NHL Calendar
 
-A free, no-login NHL calendar PWA: every game of the 2026-27 season on a real
-calendar grid, with live scores, favorite teams, and a sortable standings tab.
-Hosted on Vercel, data straight from the NHL's public web API — no ads, no
-trackers, no mock data.
+A free, no-login NHL calendar PWA: every game of the current NHL season on a
+real calendar grid, with live scores, favorite teams, and a sortable standings
+tab. Hosted on Vercel, data straight from the NHL's public web API — no ads,
+no trackers, no mock data. The season is detected automatically from the NHL's
+published schedule, so the app never needs seasonal rebranding.
 
 Live site: **https://nhl-calendar26-27.vercel.app**
 
@@ -52,7 +53,7 @@ Live site: **https://nhl-calendar26-27.vercel.app**
 ## Architecture
 
 ```
-nhl-calendar26-27/
+nhl-calendar/
 ├── index.html              ← single page; four views switched by header tabs
 ├── app.js                  ← all view logic + rendering + favorites (localStorage)
 ├── styles.css              ← theming; responsive down to 600px (compact dots mode)
@@ -66,8 +67,7 @@ nhl-calendar26-27/
 ├── lib/
 │   └── nhl.js              ← shared NHL API client (timeout, headers) for all functions
 ├── scripts/
-│   ├── dev-server.js       ← zero-dep local server: statics + /api/* routing
-│   └── new-season.js       ← season rollover: node scripts/new-season.js 2027-28
+│   └── dev-server.js       ← zero-dep local server: statics + /api/* routing
 ├── vercel.json             ← /api/* rewrite + no-store headers
 └── README.md
 ```
