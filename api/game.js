@@ -5,10 +5,18 @@
 
 const { fetchNHL } = require('../lib/nhl');
 
-// playerByGameStats name fields are plain strings already; guard anyway.
+// playerByGameStats name fields arrive as {default: "T. Konecny"} (or a
+// plain string); normalize both. Same for other localized fields.
+function localized(v) {
+  if (v == null) return null;
+  if (typeof v === 'object') return v.default != null ? String(v.default) : null;
+  return String(v);
+}
+
 function playerDisplayName(p) {
   if (!p) return 'Unknown';
-  if (p.name) return p.name;
+  const n = localized(p.name);
+  if (n) return n;
   const first = (p.firstName && p.firstName.default) || '';
   const last = (p.lastName && p.lastName.default) || '';
   return (first + ' ' + last).trim() || 'Unknown';
@@ -22,7 +30,7 @@ function slimTeamStats(teamStats) {
     for (const p of (teamStats[group] || [])) {
       skaters.push({
         num: p.sweaterNumber ?? null,
-        name: p.name || playerDisplayName(p),
+        name: playerDisplayName(p),
         pos: p.position || null,
         g: p.goals ?? 0, a: p.assists ?? 0, pts: p.points ?? 0,
         pm: p.plusMinus ?? null, pim: p.pim ?? 0, sog: p.sog ?? 0,
@@ -34,9 +42,10 @@ function slimTeamStats(teamStats) {
   skaters.sort((a, b) => (b.pts - a.pts) || (b.g - a.g));
   const goalies = (teamStats.goalies || []).map(p => ({
     num: p.sweaterNumber ?? null,
-    name: p.name || playerDisplayName(p),
-    sv: p.savePctg ?? null,
-    sa: p.saveShotsAgainst ?? null,
+    name: playerDisplayName(p),
+    // savePctg arrives as a fraction (0.9318) - render as a percentage.
+    sv: p.savePctg != null ? (p.savePctg * 100).toFixed(1) + '%' : null,
+    sa: p.shotsAgainst ?? null,
     ga: p.goalsAgainst ?? null,
     toi: p.toi || null,
   }));
