@@ -398,8 +398,9 @@ function setView(view) {
     document.getElementById('myTeamsView').classList.toggle('hidden', view !== 'myteams');
     document.getElementById('standingsView').classList.toggle('hidden', view !== 'standings');
     document.getElementById('playoffsView').classList.toggle('hidden', view !== 'playoffs');
-    // The day-of-week row (Sun Mon Tue...) only makes sense in month view.
-    document.getElementById('dayHeaders').classList.toggle('hidden', view !== 'month');
+    // The day-of-week row only makes sense for the calendar grids
+    // (Month and My Teams both render one).
+    document.getElementById('dayHeaders').classList.toggle('hidden', view !== 'month' && view !== 'myteams');
 
     if (view === 'myteams') {
         // My Teams view reuses the displayed month's data; loadSchedule
@@ -807,12 +808,14 @@ function updateTodayJumpVisibility() {
     const btn = document.getElementById('todayJump');
     if (!btn) return;
 
-    // Find today's element in the current view.
+    // Find today's element in the active grid. Month and My Teams each have
+    // their own .day-cell.today; scoping by view keeps the hidden grid's
+    // stale cells from winning the querySelector.
     let todayEl = null;
-    if (currentView === 'myteams') {
-        todayEl = null;  // month list has no today cell - show button when away
-    } else {
-        todayEl = document.querySelector('.day-cell.today');
+    if (currentView === 'month') {
+        todayEl = document.querySelector('#calendar .day-cell.today');
+    } else if (currentView === 'myteams') {
+        todayEl = document.querySelector('#myTeamsView .day-cell.today');
     }
 
     // If there's no today element (e.g. viewing a different month with no
@@ -1009,8 +1012,11 @@ function navigateMonth(direction) {
     if (direction < 0 && prevBtn && prevBtn.disabled) return;
     if (direction > 0 && nextBtn && nextBtn.disabled) return;
     currentDate.setMonth(currentDate.getMonth() + direction);
-    // Add a brief slide animation class for visual feedback.
-    const cal = document.getElementById('calendar');
+    // Add a brief slide animation class for visual feedback - on whichever
+    // grid is actually visible (Month or the My Teams calendar grid).
+    const cal = currentView === 'myteams'
+        ? document.getElementById('myTeamsView')
+        : document.getElementById('calendar');
     if (cal) {
         cal.classList.remove('slide-from-left', 'slide-from-right');
         // Force reflow so the animation restarts even if the class was just removed.
@@ -1750,9 +1756,9 @@ function announceGoals(flashedIds, todaysGames) {
 // My Teams view - favorite-team games for the displayed month
 // ============================================================================
 
-// Render the My Teams view: favorite-team games grouped by date for the
-// month the user is currently navigating (prev/next arrows still work).
-// Shares the shared game-row markup so visuals stay consistent.
+// Render the My Teams view: the SAME month grid as the Month tab, but only
+// games involving a favorite team get pills/dots. Everything else - cells,
+// today highlight, compact dots, day sheet, pill fitting - is identical.
 function renderMyTeamsView() {
     const container = document.getElementById('myTeamsView');
     if (!container) return;
@@ -1782,60 +1788,26 @@ function renderMyTeamsView() {
         return;
     }
 
-    // Collect favorite games in the displayed month, grouped by date.
+    // Count favorite games this month so we can show a note when the grid
+    // would otherwise look completely empty.
     const prefix = `${currentDate.getFullYear()}-${(currentDate.getMonth() + 1).toString().padStart(2, '0')}`;
-    const byDate = [];
-    for (const dateKey of Object.keys(gamesData).sort()) {
+    let totalGames = 0;
+    for (const dateKey of Object.keys(gamesData)) {
         if (!dateKey.startsWith(prefix)) continue;
-        const favGames = (gamesData[dateKey] || []).filter(gameHasFavorite);
-        if (favGames.length > 0) byDate.push({ dateKey, games: favGames });
+        totalGames += (gamesData[dateKey] || []).filter(gameHasFavorite).length;
     }
 
-    const totalGames = byDate.reduce((sum, d) => sum + d.games.length, 0);
-
-    // Section intro line.
-    const intro = document.createElement('div');
-    intro.className = 'myteams-intro';
-    intro.innerHTML = `<span class="myteams-title">★ My Teams</span>` +
-        (totalGames === 0
-            ? `<span class="myteams-sub">No games for your teams in ${escapeHtml(monthLabel)}</span>`
-            : `<span class="myteams-sub">${totalGames} game${totalGames === 1 ? '' : 's'} for your teams in ${escapeHtml(monthLabel)}</span>`);
-    container.appendChild(intro);
+    // The shared grid renderer fills the container with day cells; the
+    // filter drops every game that doesn't involve a favorite team.
+    renderCalendar(currentDate, { container, gameFilter: gameHasFavorite });
 
     if (totalGames === 0) {
-        const empty = document.createElement('div');
-        empty.className = 'myteams-empty myteams-empty-small';
-        empty.innerHTML = `
-            <div class="myteams-empty-star">★</div>
-            <p>Nothing this month. Use the arrows to check other months -<br>
-            the countdown under the header always shows your next upcoming game.</p>
-        `;
-        container.appendChild(empty);
-        return;
+        const note = document.createElement('div');
+        note.className = 'myteams-note';
+        note.textContent = `No games for your teams in ${monthLabel} - ` +
+            'this grid only shows favorite-team games. Use the arrows to check other months.';
+        container.insertBefore(note, container.firstChild);
     }
-
-    const dayNamesLong = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const monthShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const todayKey = localDateKey(new Date());
-
-    byDate.forEach(({ dateKey, games }) => {
-        // Parse dateKey (YYYY-MM-DD) as a local day.
-        const parts = dateKey.split('-').map(Number);
-        const dayDate = new Date(parts[0], parts[1] - 1, parts[2]);
-
-        const dateHeading = document.createElement('div');
-        dateHeading.className = 'myteams-date-heading';
-        dateHeading.innerHTML =
-            `<span class="myteams-date-name">${dayNamesLong[dayDate.getDay()]}, ${monthShort[dayDate.getMonth()]} ${dayDate.getDate()}</span>` +
-            (dateKey === todayKey ? '<span class="today-badge">TODAY</span>' : '');
-        container.appendChild(dateHeading);
-
-        games.forEach(game => {
-            // Shared row builder; these rows are all favorite games so the
-            // gold border is added automatically by gameHasFavorite().
-            container.appendChild(buildGameRow(game, 'myteams-game-item'));
-        });
-    });
 }
 
 // ============================================================================
@@ -1941,7 +1913,9 @@ function buildGameRow(game, extraClasses, onOpen) {
 }
 
 // Bottom sheet showing a day's full game rows (compact month mode).
-function openDaySheet(dateKey) {
+// gamesOverride lets the My Teams grid pass its filtered list so the sheet
+// only shows favorite games there.
+function openDaySheet(dateKey, gamesOverride) {
     const sheet = document.getElementById('daySheet');
     const title = document.getElementById('daySheetTitle');
     const body = document.getElementById('daySheetBody');
@@ -1952,7 +1926,7 @@ function openDaySheet(dateKey) {
     const dayNamesLong = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const monthNames = ['January', 'February', 'March', 'April', 'May', 'June',
                         'July', 'August', 'September', 'October', 'November', 'December'];
-    const games = (gamesData && gamesData[dateKey]) || [];
+    const games = gamesOverride || (gamesData && gamesData[dateKey]) || [];
 
     title.textContent = `${dayNamesLong[dayDate.getDay()]}, ${monthNames[dayDate.getMonth()]} ${dayDate.getDate()}`;
 
@@ -1987,8 +1961,12 @@ function closeDaySheet() {
 }
 
 // Render the calendar
-function renderCalendar(date) {
-    const calendar = document.getElementById('calendar');
+// Render the calendar. opts.container lets My Teams reuse this exact grid
+// inside #myTeamsView; opts.gameFilter limits which games appear (favorites
+// only in that view). Day headers and month title are shared either way.
+function renderCalendar(date, opts) {
+    const calendar = (opts && opts.container) || document.getElementById('calendar');
+    const gameFilter = opts && opts.gameFilter;
     const monthTitle = document.getElementById('monthTitle');
 
     // Update title
@@ -2058,10 +2036,11 @@ function renderCalendar(date) {
         // Format date key for API data
         const dateKey = `${date.getFullYear()}-${(date.getMonth() + 1).toString().padStart(2, '0')}-${day.toString().padStart(2, '0')}`;
 
-        // Add games for this day
-        if (gamesData[dateKey] && gamesData[dateKey].length > 0) {
+        // Add games for this day (filtered to favorites in the My Teams view)
+        const allDayGames = gamesData[dateKey] || [];
+        const dayGames = gameFilter ? allDayGames.filter(gameFilter) : allDayGames;
+        if (dayGames.length > 0) {
             let dayHasLive = false;
-            const dayGames = gamesData[dateKey];
 
             if (compact) {
                 // COMPACT: up to 4 colored dots (away team color, green for
@@ -2092,7 +2071,7 @@ function renderCalendar(date) {
                 }
                 dayCell.appendChild(dots);
                 dayCell.classList.add('compact-tappable');
-                dayCell.addEventListener('click', () => openDaySheet(dateKey));
+                dayCell.addEventListener('click', () => openDaySheet(dateKey, dayGames));
             } else {
             gamesData[dateKey].forEach(game => {
                 const gameItem = document.createElement('div');
@@ -3161,7 +3140,8 @@ function hideError() {
 // scroll to the top of the page so they see the start of the month rather
 // than a random scroll position left over from the previous month.
 function scrollToToday() {
-    const todayCell = document.querySelector('.day-cell.today');
+    const scope = currentView === 'myteams' ? '#myTeamsView' : '#calendar';
+    const todayCell = document.querySelector(scope + ' .day-cell.today');
     if (todayCell) {
         // Today is in the displayed month - scroll to it.
         requestAnimationFrame(() => {

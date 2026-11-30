@@ -1662,48 +1662,23 @@ h1 {
     color: #2ecc71;
 }
 
-/* My Teams view container */
+/* My Teams view container - it IS the shared calendar grid (calendar-grid
+   class in index.html), filtered to favorite-team games. Non-grid children
+   (empty states, the no-games note) must span all seven columns. */
 .myteams-view {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
     margin-bottom: 24px;
 }
 
-.myteams-intro {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-    padding: 4px 2px 6px;
-    flex-wrap: wrap;
+.myteams-empty,
+.myteams-note {
+    grid-column: 1 / -1;
 }
 
-.myteams-title {
-    font-size: 1.2em;
-    font-weight: 700;
-    color: #ffd700;
-}
-
-.myteams-sub {
-    color: rgba(255, 255, 255, 0.7);
-    font-size: 0.95em;
-}
-
-.myteams-date-heading {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 4px 2px;
-}
-
-.myteams-date-name {
-    font-weight: 700;
-    color: #e31837;
-    font-size: 1.02em;
-}
-
-.myteams-game-item {
-    cursor: pointer;
+.myteams-note {
+    text-align: center;
+    color: rgba(255, 255, 255, 0.6);
+    font-style: italic;
+    padding: 8px 4px 12px;
 }
 
 /* Empty states (no favorites yet / no games this month) */
